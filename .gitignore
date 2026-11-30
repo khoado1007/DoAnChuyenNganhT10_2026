@@ -58,3 +58,4 @@ agent/state/
 /artifacts/ticket-ui/
 /artifacts/managed-software/
 /artifacts/managed-software-backend/
+/crash/

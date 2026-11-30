@@ -2,6 +2,11 @@
 
 **Trạng thái dự án · Hoàn thành phạm vi chức năng đã chốt ngày 26/11/2026.**
 
+## 24/11/2026 — Hoàn tất 12 ảnh chụp màn hình minh họa và 10 sơ đồ kỹ thuật
+- Đã chụp và xuất 12 ảnh màn hình chuẩn độ phân giải cao ra Desktop (`C:\Users\DANGKHOA\Desktop\Screenshots_BaoCao`) theo danh sách đối chiếu hình minh họa.
+- Bao gồm: Hình 3-8 (Admin Dashboard), Hình 3-9 (Cấp quyền & Quota), Hình 3-10a/b (Chọn máy & Đăng nhập Domain ID), Hình 3-11 (Desktop & Documents), Hình 4-1a/b/c (Cách ly 2 hồ sơ trên cùng máy và Quota 10 file khi vượt mức), và 3 hình bổ sung (Thêm phần mềm hàng loạt, Xác nhận mật khẩu Admin khi xóa phần mềm, Ticket hỗ trợ ở Employee & Admin).
+- Đã biên soạn đầy đủ 10 sơ đồ kỹ thuật chuẩn Mermaid (Hình 2-1 đến Hình 3-7) tại `docs/SO_DO_KY_THUAT_CAP_NHAT.md` và trên Desktop.
+
 ## 26/11/2026 — Yêu cầu dọn bản bàn giao
 
 - Đã đánh dấu dự án hoàn thành trong README và file tiến độ.
