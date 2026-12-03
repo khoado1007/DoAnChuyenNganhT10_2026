@@ -20,7 +20,7 @@ public class AssetConfiguration : IEntityTypeConfiguration<Asset>
         builder.Property(a => a.Model).HasMaxLength(100);
         builder.Property(a => a.Location).HasMaxLength(200);
         builder.Property(a => a.Notes).HasMaxLength(1000);
-        builder.Property(a => a.PurchasePrice).HasColumnType("decimal(18,2)");
+        builder.Property(a => a.PurchasePrice).HasPrecision(18, 2);
 
         builder.Property(a => a.Status).HasConversion<string>();
         builder.Property(a => a.Type).HasConversion<string>();

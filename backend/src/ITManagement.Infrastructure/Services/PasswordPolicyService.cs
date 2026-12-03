@@ -28,7 +28,7 @@ public sealed class PasswordPolicyService(AppDbContext db, ICurrentUserService c
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var id = current.UserId ?? throw new AuthenticationRequiredException("Vui lòng đăng nhập lại.");
-        var user = await db.AppUsers.FromSqlInterpolated($"SELECT * FROM app_users WITH (UPDLOCK, ROWLOCK) WHERE \"Id\" = {id}").SingleAsync(ct);
+        var user = await db.AppUsers.FromSqlInterpolated($"SELECT * FROM app_users WHERE \"Id\" = {id} FOR UPDATE").SingleAsync(ct);
         if (!user.TryAcknowledgePasswordReminder(day, clock.GetUtcNow().UtcDateTime))
             throw new AuthenticationRequiredException("Tài khoản đã hết hạn đổi mật khẩu.");
         await db.SaveChangesAsync(ct);

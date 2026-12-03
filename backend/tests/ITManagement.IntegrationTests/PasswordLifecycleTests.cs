@@ -12,7 +12,8 @@ using Xunit;
 namespace ITManagement.IntegrationTests;
 public sealed class PasswordClock : TimeProvider
 {
-    public DateTimeOffset Now = DateTimeOffset.UtcNow;
+    // Căn chỉnh theo độ phân giải microsecond của PostgreSQL timestamptz để kiểm thử biên tick tất định.
+    public DateTimeOffset Now = new(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerMicrosecond * TimeSpan.TicksPerMicrosecond, TimeSpan.Zero);
     public override DateTimeOffset GetUtcNow() => Now;
 }
 public sealed class PasswordFactory : ApiFactory

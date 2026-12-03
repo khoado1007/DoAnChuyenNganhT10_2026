@@ -35,10 +35,10 @@ public class DashboardSqlServerTests
                 new Dictionary<string, string?>
                 {
                     ["ConnectionStrings:DefaultConnection"] =
-                        new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(
-                            Environment.GetEnvironmentVariable("TEST_SQLSERVER")
-                            ?? @"Server=(localdb)\MSSQLLocalDB;Integrated Security=True;Encrypt=False")
-                        { InitialCatalog = database }.ConnectionString,
+                        new Npgsql.NpgsqlConnectionStringBuilder(
+                            Environment.GetEnvironmentVariable("TEST_POSTGRES")
+                            ?? "Host=127.0.0.1;Port=5432;Username=postgres;Password=postgres")
+                        { Database = database }.ConnectionString,
                     ["Database:InitializeOnStartup"] = "false",
                     ["Jwt:Secret"] = "dashboard-test-only-secret-at-least-32-bytes",
                     ["Jwt:Issuer"] = "ITManagement",
@@ -110,6 +110,7 @@ public class DashboardSqlServerTests
         }
         finally
         {
+            Npgsql.NpgsqlConnection.ClearPool((Npgsql.NpgsqlConnection)db.Database.GetDbConnection());
             await db.Database.EnsureDeletedAsync();
         }
     }

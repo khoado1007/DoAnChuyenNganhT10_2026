@@ -135,7 +135,7 @@ public sealed class MachineInformationService(AppDbContext db, IProfileOperation
     }
 
     private async Task<Asset> LockAssetAsync(Guid assetId, CancellationToken ct)
-        => await db.Assets.FromSqlInterpolated($"SELECT * FROM assets WITH (UPDLOCK, ROWLOCK) WHERE Id = {assetId}")
+        => await db.Assets.FromSqlInterpolated($"SELECT * FROM assets WHERE \"Id\" = {assetId} FOR UPDATE")
             .AsNoTracking().SingleOrDefaultAsync(ct) ?? throw new NotFoundException("Asset", assetId);
 
     private async Task ValidateAdministratorAsync(string username, string password, CancellationToken ct)
@@ -144,7 +144,7 @@ public sealed class MachineInformationService(AppDbContext db, IProfileOperation
         if (login.StartsWith("COMPANY\\", StringComparison.OrdinalIgnoreCase)) login = login[8..];
         var identity = await userManager.FindByNameAsync(login);
         if (identity is null) throw InvalidApproval();
-        var administrator = await db.AppUsers.FromSqlInterpolated($"SELECT * FROM app_users WITH (UPDLOCK, ROWLOCK) WHERE IdentityUserId = {identity.Id}")
+        var administrator = await db.AppUsers.FromSqlInterpolated($"SELECT * FROM app_users WHERE \"IdentityUserId\" = {identity.Id} FOR UPDATE")
             .SingleOrDefaultAsync(ct);
         if (administrator is null || administrator.Status != UserStatus.Active || administrator.Role != UserRole.Admin)
             throw InvalidApproval();

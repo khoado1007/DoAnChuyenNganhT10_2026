@@ -4,7 +4,7 @@
 
 **Đồ án quản lý tài sản CNTT và mô phỏng môi trường làm việc của nhân viên.**
 
-**Trạng thái · Hoàn thành phạm vi đồ án ngày 26/11/2026.**
+**Trạng thái · Hoàn thành chuyển đổi sang Docker PostgreSQL và sẵn sàng triển khai ngày 03/12/2026.**
 
 IT Desk giúp doanh nghiệp quản lý thiết bị, tài khoản, phần mềm và tài liệu trên các máy dùng chung. Admin quản lý tài sản và cấu hình máy. Employee chọn máy trên trình duyệt, đăng nhập một lần và làm việc trong Desktop/Documents của mình.
 
@@ -136,54 +136,53 @@ Ticket đi theo trạng thái **Mở → Đang xử lý → Đã xử lý → Đ
 | Giao diện | React 19, TypeScript, Vite 6, Ant Design 5 |
 | API | ASP.NET Core, .NET 10 |
 | Xác thực | ASP.NET Core Identity, JWT, phân quyền theo vai trò |
-| Truy cập dữ liệu | Entity Framework Core 10, SQL Server |
-| Database phát triển | SQL Server Express LocalDB, Windows Authentication |
-| Nội dung tài liệu | Kho file riêng trên máy chủ |
-| Kiểm thử | xUnit, Node.js Test Runner, Playwright với Microsoft Edge |
+| Truy cập dữ liệu | Entity Framework Core 10, PostgreSQL (`Npgsql`) |
+| Database & Triển khai | PostgreSQL 16 (`postgres:16-alpine`), Docker Compose, Nginx |
+| Nội dung tài liệu | Kho file riêng trên máy chủ / Docker volume |
+| Kiểm thử | xUnit trên PostgreSQL thật, Node.js Test Runner, Playwright |
 
 ```mermaid
 flowchart LR
-    Browser["Trình duyệt · Admin / Employee"] --> Web["React SPA"]
+    Browser["Trình duyệt · Admin / Employee"] --> Web["React SPA / Nginx"]
     Web -->|"/api"| API["ASP.NET Core Web API"]
-    API --> SQL[("SQL Server · metadata")]
-    API --> Storage[("Kho tài liệu riêng")]
+    API --> PG[("PostgreSQL 16 · metadata")]
+    API --> Storage[("Kho tài liệu riêng · Volume")]
 ```
 
 Backend được tổ chức thành bốn project. **Domain** chứa thực thể và quy tắc nghiệp vụ. **Application** định nghĩa hợp đồng và giao diện dịch vụ. **Infrastructure** triển khai lưu trữ, xác thực và các dịch vụ. **API** cung cấp endpoint, xác thực request và phân quyền.
 
 ```text
 backend/
+├── docker-compose.yml
 ├── ITManagement.slnx
 ├── src/
 │   ├── ITManagement.Domain/
 │   ├── ITManagement.Application/
 │   ├── ITManagement.Infrastructure/
+│   │   └── Persistence/PostgreSqlMigrations/
 │   └── ITManagement.API/
+│       └── Dockerfile
 └── tests/
-    ├── ITManagement.IntegrationTests/
-    └── server_simulation_e2e.py
+    └── ITManagement.IntegrationTests/
 
 frontend/
 └── admin/
+    ├── Dockerfile
+    ├── nginx.conf
     ├── src/
     │   ├── api/
     │   ├── pages/
     │   ├── layouts/
     │   ├── types/
     │   └── demo/
-    ├── public/brand/
-    └── tests/
+    └── public/brand/
 
-agent/                 # Giao thức Agent và công cụ kiểm thử cũ
-docs/                  # Tài liệu nghiệp vụ
-legacy/                # Hướng dẫn và lịch sử luồng cũ
-RUNNING.md             # Hướng dẫn môi trường và vận hành
 TIEN_DO_DO_AN.md        # Tiến độ, quyết định và kết quả nghiệm thu
 ```
 
-Nội dung tài liệu được lưu theo định danh máy, tài khoản và hồ sơ. SQL Server lưu tên file, thư mục, quyền sở hữu và tham chiếu đến nội dung. Kho mặc định khi chạy API từ project là `backend/src/ITManagement.API/storage/simulation`.
+Nội dung tài liệu được lưu theo định danh máy, tài khoản và hồ sơ. PostgreSQL lưu tên file, thư mục, quyền sở hữu và tham chiếu đến nội dung. Kho mặc định khi chạy API cục bộ là `backend/src/ITManagement.API/storage/simulation` (và `/app/storage/simulation` trên volume `file_storage` khi chạy Docker Compose).
 
-Cấu hình máy và App/Service do Admin khai báo phục vụ môi trường mô phỏng web. Python Agent hiện được lưu trong phần legacy. Cấu hình vận hành hiện tại sử dụng `Simulation__UseAgent=false`.
+Cấu hình máy và App/Service do Admin khai báo phục vụ môi trường mô phỏng web. Cấu hình vận hành sử dụng `Simulation__UseAgent=false`.
 
 ## Cài đặt và chạy
 
@@ -191,32 +190,34 @@ Cấu hình máy và App/Service do Admin khai báo phục vụ môi trường m
 
 | Công cụ | Yêu cầu |
 | --- | --- |
-| Hệ điều hành | Windows với SQL Server Express LocalDB |
-| .NET | SDK hỗ trợ `net10.0` |
-| Node.js | 22.18 trở lên để chạy cả bộ kiểm thử frontend |
-| npm | Đi kèm Node.js |
-| Database | Instance `(localdb)\MSSQLLocalDB`, database `ITManagement` |
-| Terminal | Git Bash trong VS Code, chạy từ thư mục gốc repository |
+| Docker | Docker Desktop (hoặc Docker Engine + Compose v2) |
+| .NET | SDK hỗ trợ `net10.0` (khi chạy hoặc kiểm thử trực tiếp trên máy) |
+| Node.js | 22.18 trở lên kèm `npm` (khi chạy giao diện phát triển) |
+| Database | Container `itmanagement_db` (`postgres:16-alpine`), database `itmanagement` |
 
-### Database đã khởi tạo
+### Cách 1: Chạy phát triển với Docker PostgreSQL
 
-Mở repository trong VS Code và tạo **hai terminal Git Bash**.
+Chỉ bật PostgreSQL trong Docker, còn API và giao diện chạy trực tiếp để thuận tiện phát triển:
 
-**Terminal thứ nhất chạy API.**
+**Bước 1 — Khởi chạy PostgreSQL container:**
+
+```bash
+docker compose -f backend/docker-compose.yml up -d postgres
+```
+
+**Bước 2 — Terminal thứ nhất chạy API (cổng `5038`):**
 
 ```bash
 dotnet restore backend/ITManagement.slnx
 dotnet run --project backend/src/ITManagement.API --launch-profile http
 ```
 
-**Terminal thứ hai chạy giao diện.**
+**Bước 3 — Terminal thứ hai chạy giao diện (cổng `5173`):**
 
 ```bash
 npm --prefix frontend/admin ci
 npm --prefix frontend/admin run dev -- --host 127.0.0.1
 ```
-
-Giữ hai terminal mở khi sử dụng. `npm ci` cần chạy khi cài đặt hoặc cập nhật dependency. Dùng **Ctrl+C** trong từng terminal để dừng dịch vụ.
 
 | Địa chỉ | Mục đích |
 | --- | --- |
@@ -225,27 +226,68 @@ Giữ hai terminal mở khi sử dụng. `npm ci` cần chạy khi cài đặt h
 | [Swagger](http://localhost:5038/swagger) | Tra cứu API trong môi trường Development |
 | [Kiểm tra kết nối](http://127.0.0.1:5173/api/machines) | Kiểm tra giao diện gọi được API và database |
 
+### Cách 2: Triển khai trọn gói bằng Docker Compose (Chuẩn bị Deploy / Server)
+
+File `backend/docker-compose.yml` đóng gói đầy đủ ba dịch vụ: `postgres` (PostgreSQL 16), `api` (ASP.NET Core 10) và `web` (Nginx phục vụ bản build React và reverse-proxy `/api` sang `api:8080`).
+
+```bash
+# Đặt khóa ký JWT riêng (bắt buộc tối thiểu 32 byte)
+export JWT_SECRET='thay-bang-khoa-bi-mat-toi-thieu-32-ky-tu-an-toan'
+
+# Chỉ bắt buộc khi database hoàn toàn trống chưa có tài khoản admin
+export SEED_ADMIN_PASSWORD='MatKhauAdmin@123'
+
+docker compose -f backend/docker-compose.yml up -d --build
+```
+
+| Dịch vụ | Cổng mặc định | Mục đích |
+| --- | --- | --- |
+| `web` (`itmanagement_web`) | `http://127.0.0.1:8088` | Giao diện Employee/Admin và proxy `/api` |
+| `api` (`itmanagement_api`) | `http://127.0.0.1:8080` | REST API trực tiếp |
+| `postgres` (`itmanagement_db`) | `127.0.0.1:5432` | PostgreSQL 16 lưu trên volume `postgres_data` |
+
+Khi triển khai lên VPS hoặc nền tảng Cloud (Render, Railway, Fly.io, Azure Container Apps...):
+
+1. **Cấu hình biến môi trường cho API:**
+   - `ASPNETCORE_ENVIRONMENT=Production`
+   - `ConnectionStrings__DefaultConnection=Host=<db-host>;Port=5432;Database=<db-name>;Username=<db-user>;Password=<db-password>`
+   - `Jwt__Secret=<khóa bí mật tối thiểu 32 byte>`
+   - `Jwt__Issuer=ITManagement` và `Jwt__Audience=ITManagement`
+   - `Simulation__UseAgent=false`
+   - `FileStorage__RootPath=/app/storage` và `Simulation__StorageRoot=/app/storage/simulation` (gắn persistent volume cho `/app/storage`)
+   - `Cors__Origins__0=https://<ten-mien-frontend>` (nếu frontend và API khác origin)
+   - `Database__InitializeOnStartup=true` và `SeedAdmin__Password=<mật khẩu admin>` (cho lần khởi tạo đầu tiên; seeder không ghi đè tài khoản `admin` đã tồn tại).
+2. **Mang dữ liệu PostgreSQL đã chuẩn bị lên môi trường deploy:**
+   ```bash
+   # Xuất bản dump chuẩn UTF-8 từ Docker PostgreSQL ở máy chuẩn bị
+   docker exec itmanagement_db pg_dump -U postgres -d itmanagement --clean --if-exists > itmanagement.sql
+
+   # Nạp lên PostgreSQL đích
+   psql "postgresql://<db-user>:<db-password>@<db-host>:5432/<db-name>" -f itmanagement.sql
+   ```
+
 ### Cấu hình môi trường
 
-API đọc cấu hình từ `appsettings.json`, `appsettings.Development.json` và biến môi trường. Đặt biến trong terminal chạy API khi cần cấu hình riêng.
+API đọc cấu hình từ `appsettings.json`, `appsettings.Development.json` và biến môi trường.
 
 | Biến | Ý nghĩa |
 | --- | --- |
-| `ConnectionStrings__DefaultConnection` | Chuỗi kết nối SQL Server |
+| `ConnectionStrings__DefaultConnection` | Chuỗi kết nối PostgreSQL (`Host=...;Port=5432;Database=...;Username=...;Password=...`) |
 | `Jwt__Secret` | Khóa ký JWT riêng, tối thiểu 32 byte |
 | `Simulation__UseAgent` | `false` cho luồng mô phỏng web |
 | `Simulation__StorageRoot` | Đường dẫn kho tài liệu mô phỏng |
-| `Database__InitializeOnStartup` | Bật migration và seed khi khởi tạo |
-| `SeedAdmin__Password` | Mật khẩu Admin khi khởi tạo database mới |
+| `FileStorage__RootPath` | Đường dẫn gốc kho lưu trữ file |
+| `Database__InitializeOnStartup` | Bật tự động chạy migration và seed khi khởi động |
+| `SeedAdmin__Password` | Mật khẩu Admin khi khởi tạo database trống mới |
 
-Ví dụ cấu hình kết nối LocalDB trong Git Bash.
+Ví dụ cấu hình kết nối PostgreSQL trong Git Bash khi chạy API ngoài Docker:
 
 ```bash
-export ConnectionStrings__DefaultConnection='Server=(localdb)\MSSQLLocalDB;Database=ITManagement;Integrated Security=True;Encrypt=True;TrustServerCertificate=True'
+export ConnectionStrings__DefaultConnection='Host=127.0.0.1;Port=5432;Database=itmanagement;Username=postgres;Password=postgres'
 export Simulation__UseAgent=false
 ```
 
-Nếu môi trường chưa có khóa JWT riêng, nhập khóa trước khi chạy API.
+Nếu môi trường chưa có khóa JWT riêng (ngoài `Development`), nhập khóa trước khi chạy API:
 
 ```bash
 read -rsp "Khóa JWT riêng, tối thiểu 32 byte: " Jwt__Secret
@@ -253,13 +295,12 @@ printf '\n'
 export Jwt__Secret
 ```
 
-Khóa ký và mật khẩu khởi tạo được quản lý trong môi trường chạy. Tài khoản Admin dùng mật khẩu đã thiết lập cho database đó.
+### Khởi tạo database trống mới
 
-### Khởi tạo database mới
-
-Trên máy mới, cấu hình LocalDB và khóa JWT trước, sau đó chạy một lần trong terminal API. Mật khẩu khởi tạo cần ít nhất tám ký tự, có chữ thường và chữ số.
+Khi dựng trên một instance PostgreSQL hoàn toàn mới chưa có dữ liệu, có thể áp dụng migration bằng `dotnet ef` hoặc bật khởi tạo một lần:
 
 ```bash
+docker compose -f backend/docker-compose.yml up -d postgres
 dotnet restore backend/ITManagement.slnx
 read -rsp "Mật khẩu Admin khởi tạo: " SeedAdmin__Password
 printf '\n'
@@ -268,14 +309,14 @@ export Database__InitializeOnStartup=true
 dotnet run --project backend/src/ITManagement.API --launch-profile http
 ```
 
-Sau khi khởi tạo thành công, dừng API bằng **Ctrl+C**, bỏ hai biến khởi tạo và chạy lại bình thường.
+Sau khi khởi tạo thành công, dừng API bằng **Ctrl+C**, bỏ hai biến khởi tạo và chạy lại bình thường:
 
 ```bash
 unset Database__InitializeOnStartup SeedAdmin__Password
 dotnet run --project backend/src/ITManagement.API --launch-profile http
 ```
 
-Tài khoản quản trị khởi tạo là `admin`. Với database đã có dữ liệu, sao lưu trước khi cập nhật migration. Các migration hiện hành nằm trong `backend/src/ITManagement.Infrastructure/Persistence/SqlServerMigrations`. Phiên bản quota tài khoản sử dụng migration `AccountFileQuota`.
+Tài khoản quản trị khởi tạo là `admin`. Bộ migration PostgreSQL hiện hành nằm trong `backend/src/ITManagement.Infrastructure/Persistence/PostgreSqlMigrations` (`InitialPostgreSql`).
 
 ### Xem thử giao diện
 
@@ -283,27 +324,26 @@ Mở cổng Admin với `?demo=1` và dùng tài khoản `admin`, mật khẩu `
 
 ## Kiểm thử
 
-Chạy từ thư mục gốc repository.
+Đảm bảo container `itmanagement_db` đang chạy, sau đó chạy từ thư mục gốc repository:
 
 ```bash
-dotnet test backend/ITManagement.slnx --artifacts-path artifacts/backend-tests
-npm --prefix frontend/admin test
+docker compose -f backend/docker-compose.yml up -d postgres
+dotnet test backend/ITManagement.slnx
 npm --prefix frontend/admin run build
 ```
 
-Kiểm thử backend sử dụng database SQL Server riêng theo từng lần chạy. Bộ nghiệm thu trình duyệt dùng API và kho lưu trữ riêng, có kiểm tra lưu/đọc lại nội dung trên server.
+Kiểm thử tích hợp backend tạo database PostgreSQL riêng (`itmanagement_test_<GUID>`) cho từng fixture, tự áp dụng migration/seed và xóa database kiểm thử sau khi chạy xong (có thể ghi đè máy chủ kiểm thử qua biến `TEST_POSTGRES`), hoàn toàn không tác động đến database `itmanagement`.
 
-**Kết quả được ghi nhận ngày 26/11/2026.**
+**Kết quả nghiệm thu ngày 03/12/2026.**
 
 | Hạng mục | Kết quả |
 | --- | --- |
-| Backend với SQL Server | 128/128 kiểm thử đạt |
-| Frontend | 40/40 kiểm thử đạt |
-| Build frontend | Thành công |
-| Edge với API thật và SQL Server | 10/10 kiểm tra đạt |
-| Hồi quy giao diện với API giả lập | Đã kiểm tra chọn máy, F5, chi tiết file, phần mềm và quota theo tài khoản |
+| Backend tích hợp với Docker PostgreSQL | 128/128 kiểm thử đạt |
+| Chuyển đổi & đối chiếu dữ liệu LocalDB → PostgreSQL | 200/200 bản ghi trên 24 bảng khớp 100% |
+| Build backend (`net10.0`) | Thành công (0 warning, 0 error) |
+| Build frontend (`React + TypeScript + Vite`) | Thành công |
 
-Các ca nghiệp vụ bao gồm hai máy cùng tranh suất quota cuối, cách ly nội dung file giữa người dùng, lịch sử đổi tên, khôi phục phiên sau F5, khởi động lại API và giải phóng máy sau khi đóng tab. Hướng dẫn chạy nghiệm thu SQL/API/Edge nằm trong tài liệu vận hành. [Hướng dẫn kiểm thử](RUNNING.md#kiểm-thử).
+Các ca nghiệp vụ được kiểm chứng trực tiếp trên PostgreSQL gồm hai máy cùng tranh suất quota cuối với khóa dòng `FOR UPDATE`, cách ly nội dung file giữa người dùng, lịch sử đổi tên, cấp mã ticket nguyên tử qua sequence `ticket_number_seq`, vòng đời mật khẩu 7 ngày, xác nhận xóa App/Service của Admin và khôi phục phiên sau F5.
 
 ## Vận hành và sao lưu
 
@@ -311,21 +351,24 @@ Các ca nghiệp vụ bao gồm hai máy cùng tranh suất quota cuối, cách 
 
 | Biểu hiện | Cách kiểm tra |
 | --- | --- |
-| Trang web mở được nhưng đăng nhập thất bại | Kiểm tra terminal API và địa chỉ kiểm tra kết nối qua web. |
-| API chưa kết nối được LocalDB | Kiểm tra instance; có thể mở SSMS và kết nối `(localdb)\MSSQLLocalDB` để xác nhận database đang hoạt động. |
-| API báo khóa JWT chưa hợp lệ | Cấu hình `Jwt__Secret` với khóa riêng tối thiểu 32 byte trong terminal API. |
-| Cổng 5173 hoặc 5038 đang được dùng | Kiểm tra terminal hoặc tiến trình ứng dụng đã chạy trước đó. |
+| Trang web mở được nhưng đăng nhập thất bại | Kiểm tra log API và địa chỉ `/api/machines` xem API có kết nối được PostgreSQL không. |
+| API không kết nối được PostgreSQL | Kiểm tra `docker ps` xác nhận container `itmanagement_db` đang ở trạng thái `healthy` tại cổng `5432`. |
+| API báo khóa JWT chưa hợp lệ | Cấu hình `Jwt__Secret` tối thiểu 32 byte (không để trống hoặc dùng chuỗi bắt đầu bằng `CHANGE_`). |
+| Cổng 5432, 5173, 5038 hoặc 8088 đang bận | Kiểm tra container hoặc tiến trình ứng dụng đã chạy trước đó. |
 | Sau F5 cần đăng nhập lại | Kiểm tra hiệu lực phiên máy và trạng thái tài khoản. |
 | Giao diện báo hết quota | Xem tổng file trên tất cả máy và hạn mức tại **Quota tài khoản**. |
 | Đang dùng dữ liệu minh họa | Mở lại đường dẫn có `?demo=0` để dùng API thật. |
 
 ### Sao lưu và khôi phục
 
-Một bộ sao lưu gồm **database SQL Server và toàn bộ kho tài liệu** tương ứng.
+Một bộ sao lưu đầy đủ gồm **bản dump database PostgreSQL và toàn bộ kho tài liệu** (`Simulation__StorageRoot` / volume `file_storage`).
 
-1. Dừng ghi dữ liệu bằng cách dừng API.
-2. Sao lưu database `ITManagement` và thư mục được cấu hình tại `Simulation__StorageRoot`.
-3. Khi khôi phục, phục hồi cả hai thành phần cùng mốc, cấu hình kết nối và đường dẫn kho, rồi kiểm tra mở lại file qua tài khoản sở hữu.
+1. Tạm dừng ghi dữ liệu (dừng dịch vụ `api`) để đảm bảo nhất quán giữa metadata và blob trên đĩa.
+2. Sao lưu database `itmanagement` bằng `pg_dump` và sao lưu thư mục/volume lưu trữ file:
+   ```bash
+   docker exec itmanagement_db pg_dump -U postgres -d itmanagement --clean --if-exists > backup-itmanagement.sql
+   ```
+3. Khi khôi phục, nạp lại file SQL bằng `psql` và khôi phục kho file cùng thời điểm, sau đó kiểm tra mở lại tài liệu bằng tài khoản sở hữu.
 
 Kho nội dung sử dụng blob bất biến. Khi cập nhật file, phiên bản nội dung trước có thể vẫn còn trên đĩa để phục vụ tính nhất quán và phục hồi. Việc quản lý dung lượng kho cần tính cả các phiên bản này.
 
@@ -333,9 +376,5 @@ Kho nội dung sử dụng blob bất biến. Khi cập nhật file, phiên bả
 
 | Tài liệu | Nội dung |
 | --- | --- |
-| [Hướng dẫn chạy](RUNNING.md) | Cấu hình Windows, SQL Server LocalDB và kiểm thử trình duyệt |
-| [Tiến độ đồ án](TIEN_DO_DO_AN.md) | Quyết định nghiệp vụ, kết quả nghiệm thu và bàn giao từng phiên |
-| [Kế hoạch tài khoản và phần mềm](docs/PLAN_PASSWORD_SOFTWARE.md) | Chi tiết vòng đời mật khẩu và quản trị App/Service |
-| [Thông tin tài khoản Employee](docs/EMPLOYEE_ACCOUNT_PLAN.md) | Phạm vi hồ sơ và đổi mật khẩu |
-| [Hướng dẫn Agent legacy](agent/README.md) | Giao thức và công cụ của luồng Agent cũ |
-| [Lịch sử luồng cũ](legacy/README.md) | Các mốc nghiệm thu trước khi chuyển sang mô phỏng web |
+| [Tiến độ đồ án](TIEN_DO_DO_AN.md) | Quyết định nghiệp vụ, kết quả nghiệm thu và quá trình chuyển đổi Docker PostgreSQL |
+| [Docker Compose](backend/docker-compose.yml) | Cấu hình triển khai `postgres`, `api` và `web` |

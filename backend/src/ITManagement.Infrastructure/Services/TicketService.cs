@@ -32,8 +32,8 @@ public sealed class TicketService(AppDbContext db, ICurrentUserService current, 
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var term = query.Search.Trim();
-            q = q.Where(t => t.Title.Contains(term) || t.TicketNumber.Contains(term));
+            var term = query.Search.Trim().ToLowerInvariant();
+            q = q.Where(t => t.Title.ToLower().Contains(term) || t.TicketNumber.ToLower().Contains(term));
         }
         if (query.Status.HasValue)
             q = q.Where(t => t.Status == query.Status.Value);
@@ -91,7 +91,7 @@ public sealed class TicketService(AppDbContext db, ICurrentUserService current, 
 
         // Sequence cấp số nguyên tử; năm chỉ là tiền tố hiển thị, không reset bộ đếm.
         var sequence = (await db.Database
-            .SqlQueryRaw<int>("SELECT NEXT VALUE FOR [ticket_number_seq] AS [Value]")
+            .SqlQueryRaw<int>("SELECT CAST(nextval('ticket_number_seq') AS integer) AS \"Value\"")
             .ToListAsync(ct)).Single();
         var ticket = new Ticket
         {
@@ -120,7 +120,7 @@ public sealed class TicketService(AppDbContext db, ICurrentUserService current, 
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var ticket = await db.Tickets
-            .FromSqlInterpolated($"SELECT * FROM tickets WITH (UPDLOCK, ROWLOCK) WHERE \"Id\" = {id}")
+            .FromSqlInterpolated($"SELECT * FROM tickets WHERE \"Id\" = {id} FOR UPDATE")
             .SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException("Ticket", id);
 
@@ -171,7 +171,7 @@ public sealed class TicketService(AppDbContext db, ICurrentUserService current, 
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var ticket = await db.Tickets
-            .FromSqlInterpolated($"SELECT * FROM tickets WITH (UPDLOCK, ROWLOCK) WHERE \"Id\" = {id}")
+            .FromSqlInterpolated($"SELECT * FROM tickets WHERE \"Id\" = {id} FOR UPDATE")
             .SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException("Ticket", id);
 

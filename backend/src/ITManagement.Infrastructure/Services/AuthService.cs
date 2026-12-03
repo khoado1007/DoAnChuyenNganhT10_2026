@@ -25,7 +25,7 @@ public sealed class AuthService(UserManager<IdentityUser> userManager, IUserRepo
         if (request.NewPassword == request.CurrentPassword)
             throw new BusinessRuleException("Mật khẩu mới phải khác mật khẩu hiện tại.");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var user = await db.AppUsers.FromSqlInterpolated($"SELECT * FROM app_users WITH (UPDLOCK, ROWLOCK) WHERE \"Id\" = {id}").SingleOrDefaultAsync(ct);
+        var user = await db.AppUsers.FromSqlInterpolated($"SELECT * FROM app_users WHERE \"Id\" = {id} FOR UPDATE").SingleOrDefaultAsync(ct);
         if (user is null || user.Status != UserStatus.Active || user.Role != UserRole.Employee)
             throw new AuthenticationRequiredException("Phiên đăng nhập không còn hợp lệ.");
         var identity = await userManager.FindByIdAsync(user.IdentityUserId);
@@ -66,7 +66,7 @@ public sealed class AuthService(UserManager<IdentityUser> userManager, IUserRepo
         await passwords.ExpireAsync(known.Id, ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var id = known.Id;
-        var user = await db.AppUsers.FromSqlInterpolated($"SELECT * FROM app_users WITH (UPDLOCK, ROWLOCK) WHERE \"Id\" = {id}").SingleAsync(ct);
+        var user = await db.AppUsers.FromSqlInterpolated($"SELECT * FROM app_users WHERE \"Id\" = {id} FOR UPDATE").SingleAsync(ct);
         await db.Entry(user).ReloadAsync(ct);
         await db.Entry(identity).ReloadAsync(ct);
         if (!await userManager.CheckPasswordAsync(identity, request.Password)) throw InvalidCredentials();

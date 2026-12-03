@@ -45,10 +45,10 @@ public sealed partial class ProfileOperationService
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         // Same order as session login: asset -> user -> profile. Revocation cannot race a committed file operation.
-        await db.Assets.FromSqlInterpolated($"SELECT * FROM assets WITH (UPDLOCK, ROWLOCK) WHERE \"Id\" = {assetId}").AsNoTracking().SingleOrDefaultAsync(ct);
+        await db.Assets.FromSqlInterpolated($"SELECT * FROM assets WHERE \"Id\" = {assetId} FOR UPDATE").AsNoTracking().SingleOrDefaultAsync(ct);
         await LockQuotaOwnerAsync(userId, ct);
         var (session, profile, user, asset) = await ValidateSessionAsync(assetId, sessionId, ct);
-        await db.LocalProfiles.FromSqlInterpolated($"SELECT * FROM local_profiles WITH (UPDLOCK, ROWLOCK) WHERE \"Id\" = {profile.Id}").SingleAsync(ct);
+        await db.LocalProfiles.FromSqlInterpolated($"SELECT * FROM local_profiles WHERE \"Id\" = {profile.Id} FOR UPDATE").SingleAsync(ct);
         await db.Entry(profile).ReloadAsync(ct);
         var hash = RequestHash(request);
         var replay = await db.ProfileOperations.AsNoTracking().SingleOrDefaultAsync(o => o.ProfileId == profile.Id && o.RequestId == request.RequestId, ct);

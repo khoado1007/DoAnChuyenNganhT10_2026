@@ -8,7 +8,7 @@ using ITManagement.Domain.Exceptions;
 using ITManagement.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Data.SqlClient;
+using Npgsql;
 
 namespace ITManagement.Infrastructure.Services;
 
@@ -20,7 +20,7 @@ public sealed class UserService(AppDbContext db, UserManager<IdentityUser> ident
     public async Task<UserResponse> ResetPasswordAsync(Guid id, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var user = await db.AppUsers.FromSqlInterpolated($"SELECT * FROM app_users WITH (UPDLOCK, ROWLOCK) WHERE \"Id\" = {id}").SingleOrDefaultAsync(ct)
+        var user = await db.AppUsers.FromSqlInterpolated($"SELECT * FROM app_users WHERE \"Id\" = {id} FOR UPDATE").SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException("User", id);
         if (user.Role == UserRole.Admin) throw new BusinessRuleException("Không reset tài khoản Admin tại đây.");
         var identity = await identities.FindByIdAsync(user.IdentityUserId) ?? throw new NotFoundException("Identity", id);
@@ -86,7 +86,7 @@ public sealed class UserService(AppDbContext db, UserManager<IdentityUser> ident
             await tx.CommitAsync(ct);
             return UserResponse.From(user);
         }
-        catch (DbUpdateException e) when (e.InnerException is SqlException { Number: 2601 or 2627 })
+        catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         { throw Duplicate(); }
     }
 
@@ -95,7 +95,7 @@ public sealed class UserService(AppDbContext db, UserManager<IdentityUser> ident
     {
         CheckRole(request.Role);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var user = await db.AppUsers.FromSqlInterpolated($"SELECT * FROM app_users WITH (UPDLOCK, ROWLOCK) WHERE \"Id\" = {id}").SingleOrDefaultAsync(ct)
+        var user = await db.AppUsers.FromSqlInterpolated($"SELECT * FROM app_users WHERE \"Id\" = {id} FOR UPDATE").SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException("User", id);
         if (user.Role == UserRole.Admin)
             throw new BusinessRuleException("Không chỉnh sửa tài khoản quản trị bootstrap trong chức năng này.");
@@ -120,7 +120,7 @@ public sealed class UserService(AppDbContext db, UserManager<IdentityUser> ident
             await tx.CommitAsync(ct);
             return UserResponse.From(user);
         }
-        catch (DbUpdateException e) when (e.InnerException is SqlException { Number: 2601 or 2627 })
+        catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         { throw Duplicate(); }
     }
 }

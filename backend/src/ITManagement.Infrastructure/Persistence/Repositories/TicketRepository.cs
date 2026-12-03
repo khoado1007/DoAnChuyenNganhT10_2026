@@ -58,7 +58,7 @@ public class TicketRepository : ITicketRepository
 
     /// <summary>Lấy số thứ tự tiếp theo để tạo mã phiếu duy nhất.</summary>
     public async Task<int> GetNextSequenceAsync(int year, CancellationToken ct = default)
-        // SQL Server cấp sequence nguyên tử; materialize trước để EF không bọc NEXT VALUE FOR trong subquery.
-        => (await _db.Database.SqlQueryRaw<int>("SELECT NEXT VALUE FOR [ticket_number_seq] AS [Value]")
+        // PostgreSQL cấp sequence nguyên tử; ép kiểu sang integer để khớp SqlQueryRaw<int>.
+        => (await _db.Database.SqlQueryRaw<int>("SELECT CAST(nextval('ticket_number_seq') AS integer) AS \"Value\"")
             .ToListAsync(ct)).Single();
 }

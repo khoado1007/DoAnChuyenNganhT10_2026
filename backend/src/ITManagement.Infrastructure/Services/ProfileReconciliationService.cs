@@ -30,7 +30,7 @@ public sealed partial class ProfileOperationService
             throw Forbidden("Chỉ Quản trị viên mới có quyền yêu cầu đối soát.");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var profile = await db.LocalProfiles
-            .FromSqlInterpolated($"SELECT * FROM local_profiles WITH (UPDLOCK, ROWLOCK) WHERE \"Id\" = {profileId}")
+            .FromSqlInterpolated($"SELECT * FROM local_profiles WHERE \"Id\" = {profileId} FOR UPDATE")
             .SingleOrDefaultAsync(ct) ?? throw new NotFoundException("LocalProfile", profileId);
         var op = await db.ProfileOperations.SingleOrDefaultAsync(o => o.ProfileId == profileId && o.CompletedAt == null, ct)
             ?? throw new SimulationException(409, "NO_PENDING_OPERATION", "Profile không có thao tác cần đối soát.");

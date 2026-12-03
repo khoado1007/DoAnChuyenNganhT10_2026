@@ -20,10 +20,10 @@ public class ApiFactory : WebApplicationFactory<Program>
     // Original suites exercise the retained Agent protocol; web simulation has its own fixture.
     protected virtual bool UseAgent => true;
     public string StorageRoot { get; } = Path.Combine(Path.GetTempPath(), "itam-storage-test-" + Guid.NewGuid().ToString("N"));
-    private readonly string connection = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(
-        Environment.GetEnvironmentVariable("TEST_SQLSERVER")
-        ?? @"Server=(localdb)\MSSQLLocalDB;Integrated Security=True;Encrypt=False")
-    { InitialCatalog = "itmanagement_test_" + Guid.NewGuid().ToString("N") }.ConnectionString;
+    private readonly string connection = new Npgsql.NpgsqlConnectionStringBuilder(
+        Environment.GetEnvironmentVariable("TEST_POSTGRES")
+        ?? "Host=127.0.0.1;Port=5432;Username=postgres;Password=postgres")
+    { Database = "itmanagement_test_" + Guid.NewGuid().ToString("N") }.ConnectionString;
 
     // Cấu hình máy chủ kiểm thử để dùng kết nối cơ sở dữ liệu được chỉ định.
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -44,19 +44,21 @@ public class ApiFactory : WebApplicationFactory<Program>
             services.AddSingleton<ITManagement.Application.Common.Interfaces.IFileStorageService>(new ITManagement.Infrastructure.FileStorage.LocalFileStorageService(new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["FileStorage:RootPath"] = StorageRoot }).Build()));
             services.RemoveAll<DbContextOptions<AppDbContext>>();
             services.RemoveAll<Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsConfiguration<AppDbContext>>();
-            services.AddDbContext<AppDbContext>(options => options.UseSqlServer(connection));
+            services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connection));
         });
     }
 
     /// <summary>Giải phóng tài nguyên máy chủ kiểm thử bất đồng bộ.</summary>
     public override async ValueTask DisposeAsync()
     {
+        await base.DisposeAsync();
         try
         {
-            await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(connection).Options);
+            Npgsql.NpgsqlConnection.ClearPool(new Npgsql.NpgsqlConnection(connection));
+            await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connection).Options);
             await db.Database.EnsureDeletedAsync();
         }
-        finally { await base.DisposeAsync(); if (Directory.Exists(StorageRoot)) Directory.Delete(StorageRoot, true); }
+        finally { if (Directory.Exists(StorageRoot)) Directory.Delete(StorageRoot, true); }
     }
 }
 

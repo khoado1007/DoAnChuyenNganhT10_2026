@@ -12,10 +12,10 @@ public class SqlServerMigrationTests(ApiFactory factory) : IClassFixture<ApiFact
     {
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        Assert.Equal("Microsoft.EntityFrameworkCore.SqlServer", db.Database.ProviderName);
+        Assert.Equal("Npgsql.EntityFrameworkCore.PostgreSQL", db.Database.ProviderName);
         Assert.StartsWith("itmanagement_test_", db.Database.GetDbConnection().Database);
         Assert.False(db.Database.HasPendingModelChanges());
-        Assert.Contains("20261110140837_InitialSqlServer", await db.Database.GetAppliedMigrationsAsync());
+        Assert.Contains(await db.Database.GetAppliedMigrationsAsync(), m => m.EndsWith("_InitialPostgreSql"));
         var admin = await db.AppUsers.SingleAsync(u => u.Username == "admin");
         await db.Database.MigrateAsync();
         Assert.Equal(admin.Id, (await db.AppUsers.AsNoTracking().SingleAsync(u => u.Username == "admin")).Id);
@@ -28,7 +28,7 @@ public class SqlServerModelTests
     public void Snapshot_matches_runtime_model_without_connecting_to_user_database()
     {
         using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
-            .UseSqlServer(@"Server=(localdb)\MSSQLLocalDB;Database=itmanagement_model_only;Integrated Security=True;Encrypt=False").Options);
+            .UseNpgsql("Host=127.0.0.1;Port=5432;Database=itmanagement_model_only;Username=postgres;Password=postgres").Options);
         Assert.False(db.Database.HasPendingModelChanges());
     }
 }

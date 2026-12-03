@@ -22,7 +22,7 @@ public static class DependencyInjection
     {
         // Database
         services.AddDbContext<AppDbContext>(opts =>
-            opts.UseSqlServer(
+            opts.UseNpgsql(
                 configuration.GetConnectionString("DefaultConnection"),
                 b => b.MigrationsAssembly("ITManagement.Infrastructure")));
 
