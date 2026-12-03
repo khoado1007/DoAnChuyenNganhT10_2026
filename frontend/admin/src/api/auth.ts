@@ -11,8 +11,14 @@ export const sessionExpiredEvent = 'itdesk:session-expired';
 export const getToken = () => sessionStorage.getItem(tokenKey);
 /** Xóa access token để kết thúc phiên đăng nhập cục bộ. */
 export const clearSession = () => { sessionStorage.removeItem(tokenKey); deviceSessions.clear(); };
+/** Chuẩn hóa base URL để người dùng dán domain Render có hoặc không có `/api` đều hoạt động. */
+const rawApiBase = (import.meta.env.VITE_API_BASE_URL || '/api').trim().replace(/\/+$/, '');
+const apiBaseUrl = /^https?:\/\//i.test(rawApiBase) && !rawApiBase.endsWith('/api')
+  ? `${rawApiBase}/api`
+  : rawApiBase;
+
 /** API dùng token hiện tại và phát sự kiện khi phiên bị máy chủ từ chối. */
-export const api = createApiClient(import.meta.env.VITE_API_BASE_URL || '/api', getToken, () => {
+export const api = createApiClient(apiBaseUrl, getToken, () => {
   clearSession();
   window.dispatchEvent(new Event(sessionExpiredEvent));
 }, isDemoMode ? createDemoFetch() : fetch);

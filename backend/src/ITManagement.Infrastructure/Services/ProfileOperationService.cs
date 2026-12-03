@@ -90,7 +90,7 @@ public sealed partial class ProfileOperationService(
     }
 
     private Task<AppUser> LockQuotaOwnerAsync(Guid userId, CancellationToken ct) =>
-        db.AppUsers.FromSqlInterpolated($"SELECT * FROM app_users WITH (UPDLOCK, ROWLOCK) WHERE [Id] = {userId}").SingleAsync(ct);
+        db.AppUsers.FromSqlInterpolated($"SELECT * FROM app_users WHERE \"Id\" = {userId} FOR UPDATE").SingleAsync(ct);
 
     private async Task<QuotaSnapshot> AccountQuotaAsync(Guid userId, CancellationToken ct)
     {
@@ -131,7 +131,7 @@ public sealed partial class ProfileOperationService(
 
         await LockQuotaOwnerAsync(user.Id, ct);
         var lockedProfile = await db.LocalProfiles
-            .FromSqlInterpolated($"SELECT * FROM local_profiles WITH (UPDLOCK, ROWLOCK) WHERE \"Id\" = {profile.Id}")
+            .FromSqlInterpolated($"SELECT * FROM local_profiles WHERE \"Id\" = {profile.Id} FOR UPDATE")
             .SingleAsync(ct);
 
         var existingOp = await db.ProfileOperations.SingleOrDefaultAsync(
@@ -331,10 +331,10 @@ public sealed partial class ProfileOperationService(
         var ownerId = await db.LocalProfiles.Where(p => p.Id == known.ProfileId).Select(p => p.UserId).SingleAsync(ct);
         await LockQuotaOwnerAsync(ownerId, ct);
         var profile = await db.LocalProfiles
-            .FromSqlInterpolated($"SELECT * FROM local_profiles WITH (UPDLOCK, ROWLOCK) WHERE \"Id\" = {known.ProfileId}")
+            .FromSqlInterpolated($"SELECT * FROM local_profiles WHERE \"Id\" = {known.ProfileId} FOR UPDATE")
             .SingleAsync(ct);
         var op = await db.ProfileOperations
-            .FromSqlInterpolated($"SELECT * FROM profile_operations WITH (UPDLOCK, ROWLOCK) WHERE \"Id\" = {operationId}")
+            .FromSqlInterpolated($"SELECT * FROM profile_operations WHERE \"Id\" = {operationId} FOR UPDATE")
             .SingleOrDefaultAsync(ct);
 
         if (op is null || op.AgentId != agent.Id)

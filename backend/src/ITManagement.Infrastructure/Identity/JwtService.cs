@@ -18,10 +18,14 @@ public class JwtService : IJwtService
         _config = config;
     }
 
+    private string Secret => string.IsNullOrWhiteSpace(_config["Jwt:Secret"])
+        ? _config["JWT_SECRET"]!
+        : _config["Jwt:Secret"]!;
+
     /// <summary>Tạo access token JWT cho người dùng đã xác thực.</summary>
     public string GenerateAccessToken(Guid userId, string username, string role, string email, int securityVersion = 0)
     {
-        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_config["Jwt:Secret"]!));
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(Secret));
         var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
         var claims = new[]
@@ -58,7 +62,7 @@ public class JwtService : IJwtService
     public (Guid userId, string username, string role) ValidateToken(string token)
     {
         var handler = new JwtSecurityTokenHandler();
-        var key = Encoding.UTF8.GetBytes(_config["Jwt:Secret"]!);
+        var key = Encoding.UTF8.GetBytes(Secret);
 
         handler.ValidateToken(token, new TokenValidationParameters
         {

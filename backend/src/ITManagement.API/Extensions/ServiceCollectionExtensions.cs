@@ -17,7 +17,9 @@ public static class ServiceCollectionExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        var secret = configuration["Jwt:Secret"];
+        var secret = string.IsNullOrWhiteSpace(configuration["Jwt:Secret"])
+            ? configuration["JWT_SECRET"]
+            : configuration["Jwt:Secret"];
         if (string.IsNullOrWhiteSpace(secret) || Encoding.UTF8.GetByteCount(secret) < 32 ||
             secret.StartsWith("CHANGE_", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Jwt:Secret must be configured with at least 32 bytes of non-placeholder secret material.");

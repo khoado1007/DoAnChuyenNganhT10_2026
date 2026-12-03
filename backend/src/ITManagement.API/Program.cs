@@ -7,9 +7,11 @@ using ITManagement.API.Middleware;
 using ITManagement.API.Responses;
 using ITManagement.Application;
 using ITManagement.Infrastructure;
+using ITManagement.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Mvc;
 using Serilog;
 
+PostgresConnectionString.LoadDotEnvFromAncestors();
 var builder = WebApplication.CreateBuilder(args);
 
 // Serilog
@@ -53,10 +55,22 @@ builder.Services.AddSwaggerGen(c =>
 builder.Services.AddJwtAuthentication(builder.Configuration);
 builder.Services.AddAuthorizationPolicies();
 
+var configuredOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
+var extraOrigins = string.Join(',',
+    builder.Configuration["FRONTEND_URL"] ?? "",
+    builder.Configuration["Cors:AllowedOrigins"] ?? "")
+    .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+var allowedOrigins = configuredOrigins
+    .Concat(extraOrigins)
+    .Select(o => o.Trim().TrimEnd('/'))
+    .Where(o => !string.IsNullOrWhiteSpace(o))
+    .Distinct(StringComparer.OrdinalIgnoreCase)
+    .ToArray();
+if (allowedOrigins.Length == 0) allowedOrigins = ["http://localhost:5173"];
+
 builder.Services.AddCors(opts =>
     opts.AddDefaultPolicy(policy =>
-        policy.WithOrigins(
-                builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? ["http://localhost:5173"])
+        policy.WithOrigins(allowedOrigins)
               .AllowAnyHeader()
               .AllowAnyMethod()));
 
@@ -93,6 +107,7 @@ app.UseRouting();
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
+app.MapGet("/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 app.MapControllers();
 
 // Migration và seed chỉ chạy khi bật rõ; mặc định người dùng quản lý bằng PMC.

@@ -15,9 +15,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.13" />
-    <!-- Bản vá bảo mật cho dependency được Microsoft.Data.SqlClient sử dụng. -->
-    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="10.0.13">
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
@@ -25,8 +23,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Giữ migration PostgreSQL để tham khảo; SQL Server dùng snapshot mới riêng. -->
+    <!-- Giữ các bộ migration cũ để đối chiếu lịch sử; PostgreSQL hiện hành dùng Persistence\PostgreSqlMigrations. -->
     <Compile Remove="Persistence\Migrations\**\*.cs" />
+    <Compile Remove="Persistence\SqlServerMigrations\**\*.cs" />
   </ItemGroup>
 
   <PropertyGroup>

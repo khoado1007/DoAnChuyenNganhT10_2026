@@ -18,7 +18,17 @@ public static class ApplicationExtensions
         try
         {
             logger.LogInformation("Đang migrate database...");
-            await db.Database.MigrateAsync();
+            var directConn = PostgresConnectionString.Resolve(app.Configuration, preferDirect: true);
+            if (!string.Equals(directConn, db.Database.GetConnectionString(), StringComparison.Ordinal))
+            {
+                await using var migrationDb = new AppDbContext(
+                    new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(directConn).Options);
+                await migrationDb.Database.MigrateAsync();
+            }
+            else
+            {
+                await db.Database.MigrateAsync();
+            }
 
             logger.LogInformation("Đang seed dữ liệu khởi tạo...");
             await DatabaseSeeder.SeedAsync(scope.ServiceProvider);

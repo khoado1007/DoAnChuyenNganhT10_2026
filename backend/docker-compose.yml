@@ -1,18 +1,18 @@
-# LEGACY: not used by the Windows/LocalDB setup. See RUNNING.md.
 services:
   postgres:
     image: postgres:16-alpine
     container_name: itmanagement_db
+    restart: unless-stopped
     environment:
-      POSTGRES_DB: itmanagement
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: ${POSTGRES_DB:-itmanagement}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     ports:
-      - "127.0.0.1:5432:5432"
+      - "${POSTGRES_PORT:-127.0.0.1:5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-postgres} -d $${POSTGRES_DB:-itmanagement}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -22,20 +22,27 @@ services:
       context: .
       dockerfile: src/ITManagement.API/Dockerfile
     container_name: itmanagement_api
+    restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      - ASPNETCORE_ENVIRONMENT=Production
-      - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=itmanagement;Username=postgres;Password=postgres
-      - "Jwt__Secret=${JWT_SECRET:?Set JWT_SECRET before starting Compose}"
-      - "SeedAdmin__Password=${SEED_ADMIN_PASSWORD:?Set SEED_ADMIN_PASSWORD before starting Compose}"
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
+      - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=${POSTGRES_DB:-itmanagement};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
+      - Jwt__Secret=${JWT_SECRET:-}
+      - SeedAdmin__Password=${SEED_ADMIN_PASSWORD:-}
+      - Database__InitializeOnStartup=${DATABASE_INIT_ON_STARTUP:-true}
+      - Simulation__UseAgent=false
+      - Simulation__StorageRoot=/app/storage/simulation
       - Jwt__Issuer=ITManagement
       - Jwt__Audience=ITManagement
       - FileStorage__RootPath=/app/storage
       - Cors__Origins__0=http://localhost:5173
+      - Cors__Origins__1=http://127.0.0.1:5173
+      - Cors__Origins__2=http://localhost:8088
+      - Cors__Origins__3=http://127.0.0.1:8088
     ports:
-      - "127.0.0.1:8080:8080"
+      - "${API_PORT:-127.0.0.1:8080}:8080"
     volumes:
       - file_storage:/app/storage
     healthcheck:
@@ -48,11 +55,13 @@ services:
   web:
     build:
       context: ../frontend/admin
+    container_name: itmanagement_web
+    restart: unless-stopped
     depends_on:
       api:
         condition: service_healthy
     ports:
-      - "127.0.0.1:8088:80"
+      - "${WEB_PORT:-127.0.0.1:8088}:80"
 
 volumes:
   postgres_data:

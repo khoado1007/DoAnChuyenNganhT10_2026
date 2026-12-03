@@ -22,8 +22,8 @@ public static class DependencyInjection
     {
         // Database
         services.AddDbContext<AppDbContext>(opts =>
-            opts.UseSqlServer(
-                configuration.GetConnectionString("DefaultConnection"),
+            opts.UseNpgsql(
+                PostgresConnectionString.Resolve(configuration),
                 b => b.MigrationsAssembly("ITManagement.Infrastructure")));
 
         // ASP.NET Identity
