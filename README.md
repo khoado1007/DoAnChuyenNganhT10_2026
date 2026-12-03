@@ -246,25 +246,31 @@ docker compose -f backend/docker-compose.yml up -d --build
 | `api` (`itmanagement_api`) | `http://127.0.0.1:8080` | REST API trực tiếp |
 | `postgres` (`itmanagement_db`) | `127.0.0.1:5432` | PostgreSQL 16 lưu trên volume `postgres_data` |
 
-Khi triển khai lên VPS hoặc nền tảng Cloud (Render, Railway, Fly.io, Azure Container Apps...):
+### Cách 3: Triển khai Cloud với Neon (DB) + Render (Backend) + Vercel (Frontend)
 
-1. **Cấu hình biến môi trường cho API:**
-   - `ASPNETCORE_ENVIRONMENT=Production`
-   - `ConnectionStrings__DefaultConnection=Host=<db-host>;Port=5432;Database=<db-name>;Username=<db-user>;Password=<db-password>`
-   - `Jwt__Secret=<khóa bí mật tối thiểu 32 byte>`
-   - `Jwt__Issuer=ITManagement` và `Jwt__Audience=ITManagement`
-   - `Simulation__UseAgent=false`
-   - `FileStorage__RootPath=/app/storage` và `Simulation__StorageRoot=/app/storage/simulation` (gắn persistent volume cho `/app/storage`)
-   - `Cors__Origins__0=https://<ten-mien-frontend>` (nếu frontend và API khác origin)
-   - `Database__InitializeOnStartup=true` và `SeedAdmin__Password=<mật khẩu admin>` (cho lần khởi tạo đầu tiên; seeder không ghi đè tài khoản `admin` đã tồn tại).
-2. **Mang dữ liệu PostgreSQL đã chuẩn bị lên môi trường deploy:**
-   ```bash
-   # Xuất bản dump chuẩn UTF-8 từ Docker PostgreSQL ở máy chuẩn bị
-   docker exec itmanagement_db pg_dump -U postgres -d itmanagement --clean --if-exists > itmanagement.sql
+Repository đã cấu hình sẵn `render.yaml`, `backend/src/ITManagement.API/Dockerfile` (tự nhận `PORT` động + `/health`), `PostgresConnectionString` (tự đọc thẳng link `postgresql://...` của Neon) và `frontend/admin/vercel.json` (chống lỗi 404 khi F5). Sau khi push code lên Git, chỉ cần thao tác dán link trên 3 nền tảng:
 
-   # Nạp lên PostgreSQL đích
-   psql "postgresql://<db-user>:<db-password>@<db-host>:5432/<db-name>" -f itmanagement.sql
-   ```
+1. **Neon (Database PostgreSQL):**
+   - Tạo Project trên Neon (chọn region **Singapore** để gần Render) → sao chép **Connection string** dạng `postgresql://...`.
+   - *(Tùy chọn nếu muốn mang toàn bộ dữ liệu đã chuẩn bị từ Docker local lên Neon)*:
+     ```bash
+     docker exec itmanagement_db pg_dump -U postgres -d itmanagement --clean --if-exists > itmanagement.sql
+     psql "<NEON_CONNECTION_STRING>" -f itmanagement.sql
+     ```
+2. **Render (Backend .NET 10 Docker):**
+   - Chọn **New → Blueprint** và kết nối repository (Render tự đọc `render.yaml` ở thư mục gốc), hoặc tạo **Web Service (Docker)** với `Root Directory = backend`, `Dockerfile Path = src/ITManagement.API/Dockerfile`, `Health Check Path = /health`.
+   - Chỉ cần dán 3 biến môi trường (`JWT_SECRET` được Render tự sinh sẵn):
+     - `DATABASE_URL` = dán thẳng Connection string từ Neon (`postgresql://...`)
+     - `FRONTEND_URL` = dán domain Vercel sau bước 3 (ví dụ `https://it-desk.vercel.app`)
+     - `SEED_ADMIN_PASSWORD` = mật khẩu admin (chỉ cần khi DB Neon đang trống; nếu đã nạp `itmanagement.sql` thì hệ thống giữ nguyên tài khoản cũ)
+   - Sau khi deploy xong, sao chép URL Render (ví dụ `https://itmanagement-api.onrender.com`) và kiểm tra `GET /health` trả `{"status":"ok"}`.
+3. **Vercel (Frontend React + Vite):**
+   - Import repository → đặt **Root Directory** là `frontend/admin`.
+   - Thêm duy nhất 1 biến môi trường:
+     - `VITE_API_BASE_URL` = `https://<ten-service>.onrender.com/api` (có hoặc không có `/api` ở cuối đều được tự chuẩn hóa).
+   - Deploy → lấy domain `https://<ten-app>.vercel.app` dán ngược vào `FRONTEND_URL` trên Render (và redeploy/restart nhẹ Render để áp dụng CORS).
+
+> **Lưu ý khi chạy gói Free trên Render:** ổ đĩa container là tạm thời (*ephemeral*), các file người dùng tạo mới trong `/app/storage` sẽ bị xóa nếu container bị restart/redeploy (metadata trên Neon vẫn giữ nguyên). Khi cần lưu file vĩnh viễn trên môi trường production, gắn **Render Persistent Disk** vào `/app/storage` hoặc chuyển lưu blob sang Object Storage (như Cloudflare R2).
 
 ### Cấu hình môi trường
 

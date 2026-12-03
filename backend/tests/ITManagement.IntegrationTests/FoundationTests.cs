@@ -33,4 +33,19 @@ public class FoundationTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => new AssetRepository(db).GetAllAsync(cancellation.Token));
     }
+
+    /// <summary>Kiểm thử chuẩn hóa URI PostgreSQL từ Neon sang chuỗi kết nối Npgsql hợp lệ.</summary>
+    [Fact]
+    public void Neon_postgres_uri_normalizes_to_npgsql_connection_string()
+    {
+        var normalized = PostgresConnectionString.Normalize(
+            "postgresql://neondb_owner:p%40ss%3A123@ep-demo.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require");
+        var builder = new Npgsql.NpgsqlConnectionStringBuilder(normalized);
+        Assert.Equal("ep-demo.ap-southeast-1.aws.neon.tech", builder.Host);
+        Assert.Equal(5432, builder.Port);
+        Assert.Equal("neondb", builder.Database);
+        Assert.Equal("neondb_owner", builder.Username);
+        Assert.Equal("p@ss:123", builder.Password);
+        Assert.Equal(Npgsql.SslMode.Require, builder.SslMode);
+    }
 }

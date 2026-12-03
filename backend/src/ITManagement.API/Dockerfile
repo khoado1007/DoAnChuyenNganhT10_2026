@@ -20,7 +20,9 @@ RUN dotnet publish -c Release -o /app/publish /p:UseAppHost=false
 
 FROM base AS final
 WORKDIR /app
-# Volume cho file storage â€” khÃ´ng Ä‘Æ°á»£c expose ra public
+RUN mkdir -p /app/storage/simulation
+# Volume cho file storage - khong duoc expose ra public
 VOLUME ["/app/storage"]
 COPY --from=publish /app/publish .
-ENTRYPOINT ["dotnet", "ITManagement.API.dll"]
+# Ho tro PORT dong cua Render va cong mac dinh 8080 cua Docker Compose
+ENTRYPOINT ["sh", "-c", "export ASPNETCORE_URLS=http://0.0.0.0:${PORT:-8080} && exec dotnet ITManagement.API.dll"]

@@ -20,7 +20,10 @@ public static class DatabaseSeeder
         var userManager = services.GetRequiredService<UserManager<IdentityUser>>();
         var roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
         var db = services.GetRequiredService<AppDbContext>();
-        var adminPassword = services.GetRequiredService<IConfiguration>()["SeedAdmin:Password"];
+        var config = services.GetRequiredService<IConfiguration>();
+        var adminPassword = string.IsNullOrWhiteSpace(config["SeedAdmin:Password"])
+            ? config["SEED_ADMIN_PASSWORD"]
+            : config["SeedAdmin:Password"];
         await using var transaction = await db.Database.BeginTransactionAsync();
 
         // Tạo roles

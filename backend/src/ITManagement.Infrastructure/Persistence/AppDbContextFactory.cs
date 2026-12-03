@@ -9,8 +9,12 @@ public sealed class AppDbContextFactory : IDesignTimeDbContextFactory<AppDbConte
     /// <summary>Tạo DbContext phục vụ công cụ thiết kế và migration.</summary>
     public AppDbContext CreateDbContext(string[] args)
     {
-        var connection = Environment.GetEnvironmentVariable("ConnectionStrings__DefaultConnection")
+        PostgresConnectionString.LoadDotEnvFromAncestors();
+        // Migration ưu tiên direct connection (DATABASE_URL_UNPOOLED) theo khuyến nghị Neon.
+        var raw = Environment.GetEnvironmentVariable("DATABASE_URL_UNPOOLED")
+            ?? Environment.GetEnvironmentVariable("ConnectionStrings__DefaultConnection")
+            ?? Environment.GetEnvironmentVariable("DATABASE_URL")
             ?? "Host=127.0.0.1;Port=5432;Database=itmanagement;Username=postgres;Password=postgres";
-        return new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connection).Options);
+        return new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(PostgresConnectionString.Normalize(raw)).Options);
     }
 }

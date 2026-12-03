@@ -61,3 +61,5 @@ agent/state/
 /crash/
 /old/
 /backend/tests/
+.neon
+node_modules/
