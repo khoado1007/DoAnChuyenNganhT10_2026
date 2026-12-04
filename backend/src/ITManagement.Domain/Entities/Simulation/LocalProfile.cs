@@ -45,6 +45,7 @@ public sealed class ProfileFile
     public string Folder { get; set; } = "";
     public string Extension { get; set; } = "";
     public long SizeBytes { get; set; }
+    public bool Encrypted { get; set; }
 }
 
 public sealed class ProfileOperation

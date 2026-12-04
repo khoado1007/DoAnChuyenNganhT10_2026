@@ -1,4 +1,5 @@
 using ITManagement.Domain.Entities.Asset;
+using ITManagement.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -24,5 +25,8 @@ public class AssetConfiguration : IEntityTypeConfiguration<Asset>
 
         builder.Property(a => a.Status).HasConversion<string>();
         builder.Property(a => a.Type).HasConversion<string>();
+        builder.Property(a => a.LockState).HasConversion<string>().HasMaxLength(24).HasDefaultValue(MachineLockState.Unlocked);
+        builder.Property(a => a.LockReason).HasMaxLength(500);
+        builder.Property(a => a.WrappedKey).HasMaxLength(256);
     }
 }

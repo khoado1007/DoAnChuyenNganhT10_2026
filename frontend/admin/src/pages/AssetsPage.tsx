@@ -2,6 +2,7 @@ import { isDemoMode } from '../demo/mode';
 import SpecificationModal from './SpecificationModal';
 import AssignmentModal from './AssignmentModal';
 import BulkSoftwareModal from './BulkSoftwareModal';
+import MachineLockModal from './MachineLockModal';
 import { useEffect, useState } from 'react';
 import { Alert, Button, Form, Input, Modal, Select, Space, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -20,9 +21,11 @@ const statuses: { value: AssetStatus; label: string }[] = [
 ];
 type Values = Omit<AssetResponse, 'id' | 'createdAt' | 'updatedAt'>;
 /** Quản lý danh mục tài sản, tìm kiếm, cập nhật và các phiên cấp phát. */
+const lockableTypes: AssetType[] = ['Desktop', 'Laptop', 'Server'];
 export default function AssetsPage() {
   const [access,setAccess] = useState<string | null>(null);
   const [allocation, setAllocation] = useState<AssetResponse | null>(null);
+  const [lockingAsset, setLockingAsset] = useState<AssetResponse | null>(null);
   const [bulkSoftwareOpen, setBulkSoftwareOpen] = useState(false);
   const [data, setData] = useState<PagedResult<AssetResponse> | null>(null);
   const [page, setPage] = useState(1);
@@ -68,7 +71,8 @@ export default function AssetsPage() {
     { title: 'Loại', dataIndex: 'type', render: (value: AssetType) => types.find(type => type.value === value)?.label },
     { title: 'Serial', dataIndex: 'serialNumber' }, { title: 'Vị trí', dataIndex: 'location' },
     { title: 'Vòng đời', dataIndex: 'status', render: (value: AssetStatus) => <Tag>{statuses.find(status => status.value === value)?.label}</Tag> },
-    { title: 'Thao tác', key: 'actions', render: (_: unknown, row: AssetResponse) => <Space wrap><Button onClick={() => show(row)}>Chi tiết / sửa</Button><Button onClick={() => setAccess(row.id)}>Cấu hình mô phỏng</Button><Button onClick={() => setAllocation(row)}>Bàn giao / lịch sử</Button></Space> },
+    { title: 'Khóa máy', key: 'lockState', render: (_: unknown, row: AssetResponse) => !lockableTypes.includes(row.type) ? '—' : row.lockState === 'Locked' ? <Tag color="red">Đã khóa</Tag> : row.lockState === 'Locking' ? <Tag color="orange">Đang khóa…</Tag> : row.lockState === 'Unlocking' ? <Tag color="gold">Đang mở khóa…</Tag> : <Tag color="green">Đang mở</Tag> },
+    { title: 'Thao tác', key: 'actions', render: (_: unknown, row: AssetResponse) => <Space wrap><Button onClick={() => show(row)}>Chi tiết / sửa</Button><Button onClick={() => setAccess(row.id)}>Cấu hình mô phỏng</Button><Button onClick={() => setAllocation(row)}>Bàn giao / lịch sử</Button>{lockableTypes.includes(row.type) && <Button danger={!row.lockState || row.lockState === 'Unlocked'} onClick={() => setLockingAsset(row)}>{row.lockState && row.lockState !== 'Unlocked' ? 'Mở khóa máy' : 'Khóa máy'}</Button>}</Space> },
   ];
   return <main className="page-content">
     <div className="page-heading"><div><Typography.Title level={1}>Tài sản</Typography.Title><Typography.Text>Danh mục thiết bị · {isDemoMode ? 'Dữ liệu demo' : 'Dữ liệu từ máy chủ'}</Typography.Text></div><Space wrap><Button onClick={() => setBulkSoftwareOpen(true)}>Thêm phần mềm hàng loạt</Button><Button type="primary" onClick={() => show(null)}>Thêm tài sản</Button></Space></div>
@@ -82,6 +86,7 @@ export default function AssetsPage() {
     {access && <SpecificationModal assetId={access} onClose={() => setAccess(null)} />}
     {bulkSoftwareOpen && <BulkSoftwareModal onClose={() => setBulkSoftwareOpen(false)} />}
     {allocation && <AssignmentModal asset={data?.items.find(row => row.id === allocation.id) ?? allocation} onClose={() => setAllocation(null)} onChanged={() => setRevision(value => value + 1)} />}
+    {lockingAsset && <MachineLockModal asset={data?.items.find(row => row.id === lockingAsset.id) ?? lockingAsset} onClose={() => setLockingAsset(null)} onChanged={() => setRevision(value => value + 1)} />}
     <Modal title={editing ? `Chi tiết ${editing.assetCode}` : 'Thêm tài sản'} open={open} footer={null} destroyOnClose onCancel={() => { if (!saving) setOpen(false); }}>
       {modalError && <Alert type="error" showIcon message={modalError} style={{ marginBottom: 12 }} />}
       <Form form={form} layout="vertical" onFinish={save} disabled={saving}>

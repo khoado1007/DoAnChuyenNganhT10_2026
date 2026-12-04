@@ -10,7 +10,7 @@ namespace ITManagement.API.Controllers;
 [ApiController]
 public sealed class MachineInformationController(IMachineInformationService information) : ControllerBase
 {
-    [HttpGet("api/machines/{id:guid}/information"), Authorize(Roles = "Employee")]
+    [HttpGet("api/machines/{id:guid}/information"), Authorize(Roles = "Employee,Admin,Technician")]
     public async Task<ActionResult<ApiResponse<MachineInformationResponse>>> GetForSession(
         Guid id, [FromHeader(Name = "X-Device-Session")] Guid sessionId, CancellationToken ct)
         => Ok(ApiResponse<MachineInformationResponse>.Ok(await information.GetForSessionAsync(id, sessionId, ct)));
@@ -24,7 +24,7 @@ public sealed class MachineInformationController(IMachineInformationService info
         Guid id, UpdateMachineSpecificationRequest request, CancellationToken ct)
         => Ok(ApiResponse<MachineInformationResponse>.Ok(await information.UpdateAsync(id, request, ct)));
 
-    [HttpPost("api/machines/{id:guid}/software/{softwareId:guid}/remove"), Authorize(Roles = "Employee")]
+    [HttpPost("api/machines/{id:guid}/software/{softwareId:guid}/remove"), Authorize(Roles = "Employee,Admin,Technician")]
     [EnableRateLimiting("software-approval"), RequestSizeLimit(16 * 1024)]
     public async Task<ActionResult<ApiResponse<MachineInformationResponse>>> RemoveSoftware(
         Guid id, Guid softwareId, [FromHeader(Name = "X-Device-Session")] Guid sessionId,

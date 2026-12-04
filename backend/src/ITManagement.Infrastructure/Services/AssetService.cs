@@ -14,7 +14,8 @@ public sealed class AssetService(AppDbContext db) : IAssetService
 {
     // Chuyển thực thể tài sản thành dữ liệu phản hồi API.
     private static AssetResponse Response(Asset a) => new(a.Id, a.AssetCode, a.Name, a.Type, a.Status,
-        a.SerialNumber, a.Manufacturer, a.Model, a.Location, a.Notes, a.CreatedAt, a.UpdatedAt);
+        a.SerialNumber, a.Manufacturer, a.Model, a.Location, a.Notes, a.CreatedAt, a.UpdatedAt,
+        a.LockState, a.LockedAt, a.LockReason);
     /// <summary>Lấy danh sách rút gọn các tài sản phục vụ tra cứu.</summary>
     public async Task<IReadOnlyList<AssetLookupResponse>> LookupAsync(CancellationToken ct) =>
         await db.Assets.AsNoTracking().OrderBy(a => a.AssetCode)

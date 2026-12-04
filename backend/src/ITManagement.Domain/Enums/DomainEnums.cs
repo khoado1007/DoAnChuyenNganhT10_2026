@@ -67,3 +67,11 @@ public enum TicketCategory
     Storage = 5,
     Other = 6
 }
+
+public enum MachineLockState
+{
+    Unlocked = 0,
+    Locking = 1,
+    Locked = 2,
+    Unlocking = 3
+}

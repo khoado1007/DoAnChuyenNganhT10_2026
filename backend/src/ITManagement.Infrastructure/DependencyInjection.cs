@@ -45,8 +45,10 @@ public static class DependencyInjection
         services.AddScoped<IStorageRepository, StorageRepository>();
 
         services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<MachineCrypto>();
         services.AddSingleton<IAgentOperationDispatcher, AgentOperationDispatcher>();
         services.AddScoped<IAgentService, AgentService>();
+        services.AddScoped<IMachineLockService, MachineLockService>();
 
         // Services
         services.AddScoped<IDashboardService, DashboardService>();

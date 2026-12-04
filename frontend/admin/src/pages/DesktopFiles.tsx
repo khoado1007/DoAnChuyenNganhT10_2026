@@ -12,7 +12,7 @@ export default function DesktopFiles({ files, leaving, onLeave }: {
   const { profile, folder, selected, deleted, action, run } = files;
   const { quota } = profile;
   const busy = files.busy || leaving;
-  const full = !quota.remainingFiles;
+  const full = !quota.exempt && !quota.remainingFiles;
   return <>
     <div className="workstation-desktop">
       <aside className="desktop-shortcuts">
@@ -22,10 +22,16 @@ export default function DesktopFiles({ files, leaving, onLeave }: {
       <section className="file-manager">
         <div className="file-manager-title"><FolderOpenOutlined /> File Manager <span>{folder}</span></div>
         <Card className="profile-strip">
-          <b>{profile.domainId} · {profile.deviceName}</b><p>File của bạn trên máy này · Quota dùng chung trên tất cả máy</p>
-          <progress aria-label="Số file đã dùng" max={quota.maxFiles || 1} value={quota.usedFiles}/>
-          <p>Quota: {quota.usedFiles} / {quota.maxFiles} file · Đang giữ chỗ: {quota.reservedFiles} · Còn lại: {quota.remainingFiles}</p>
-          {quota.overQuota && <Alert type="warning" message="Đã vượt quota. Xóa file hoặc liên hệ quản trị."/>}
+          <b>{profile.domainId} · {profile.deviceName}</b>
+          {quota.exempt ? <>
+            <p>Profile quản trị riêng trên máy này · Miễn hạn mức quota</p>
+            <p>Đã lưu: {quota.usedFiles} file</p>
+          </> : <>
+            <p>File của bạn trên máy này · Quota dùng chung trên tất cả máy</p>
+            <progress aria-label="Số file đã dùng" max={quota.maxFiles || 1} value={quota.usedFiles}/>
+            <p>Quota: {quota.usedFiles} / {quota.maxFiles} file · Đang giữ chỗ: {quota.reservedFiles} · Còn lại: {quota.remainingFiles}</p>
+            {quota.overQuota && <Alert type="warning" message="Đã vượt quota. Xóa file hoặc liên hệ quản trị."/>}
+          </>}
         </Card>
         <Space wrap style={{ margin: '16px 0' }}>
           <Select disabled={busy} aria-label="Thư mục" value={folder} onChange={files.changeFolder}

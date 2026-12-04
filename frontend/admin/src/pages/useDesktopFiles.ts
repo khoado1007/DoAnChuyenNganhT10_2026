@@ -90,7 +90,7 @@ export function useDesktopFiles(initialProfile: MachineProfile, onSessionExpired
       const uncertain = cause instanceof TypeError || (cause instanceof ApiError && [408, 429, 502, 503, 504].includes(cause.status));
       if (key && !uncertain) retryIds.current.delete(key);
       const message = (cause as Error).message;
-      if (cause instanceof ApiError && [401, 403].includes(cause.status)) onSessionExpired(message);
+      if (cause instanceof ApiError && [401, 403, 423].includes(cause.status)) onSessionExpired(message);
       else setError(message);
     } finally {
       inFlight.current = false;

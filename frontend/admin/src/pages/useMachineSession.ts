@@ -53,11 +53,11 @@ export function useMachineSession(
         if (window.location.pathname !== desktopPath) navigate(desktopPath, true);
       } catch (cause) {
         if (signal.aborted) return;
-        if (cause instanceof ApiError && [400, 401, 403, 404].includes(cause.status)) {
+        if (cause instanceof ApiError && [400, 401, 403, 404, 423].includes(cause.status)) {
           clearSession();
           onUserChange(null);
           navigate(loginPath, true);
-          setError('Phiên đã hết hạn hoặc quyền sử dụng máy đã thay đổi. Vui lòng đăng nhập lại.');
+          setError(cause.status === 423 ? cause.message : 'Phiên đã hết hạn hoặc quyền sử dụng máy đã thay đổi. Vui lòng đăng nhập lại.');
         } else {
           setRestoreError('Chưa thể kiểm tra phiên trên máy. Kiểm tra kết nối và thử lại.');
         }
@@ -120,8 +120,12 @@ export function useMachineSession(
       if (!signal.aborted) returnToLogin();
     } catch (cause) {
       if (!signal.aborted) {
-        setError((cause as Error).message);
-        setLeaving(false);
+        if (cause instanceof ApiError && [401, 403, 423].includes(cause.status)) {
+          returnToLogin();
+        } else {
+          setError((cause as Error).message);
+          setLeaving(false);
+        }
       }
     }
   }

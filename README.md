@@ -22,9 +22,9 @@ Giao diện sử dụng nhận diện STU, tông xanh dương và nền trắng.
 
 | Phân hệ | Khả năng đã triển khai |
 | --- | --- |
-| Tài sản | Admin tạo và cập nhật thiết bị, quản lý trạng thái, vị trí, thông tin người chịu trách nhiệm và lịch sử bàn giao/trả máy. |
-| Tài khoản | Admin tạo, khóa, mở khóa và reset mật khẩu Employee. Nhân viên xem thông tin tài khoản và chủ động đổi mật khẩu. |
-| Máy mô phỏng | Nhân viên chọn máy, đăng nhập, xem cấu hình, phần mềm và làm việc với tài liệu trong cùng một phiên. |
+| Tài sản | Admin tạo và cập nhật thiết bị, quản lý trạng thái, vị trí, bàn giao/trả máy và **khóa/mở khóa bảo mật máy** kèm mã hóa hai chiều dữ liệu nhân viên. |
+| Tài khoản | Admin tạo, khóa, mở khóa và reset mật khẩu Employee/Technician. Nhân viên xem thông tin tài khoản và chủ động đổi mật khẩu. |
+| Máy mô phỏng | Nhân viên, Admin và Technician chọn máy, đăng nhập vào profile riêng của mình, xem cấu hình, phần mềm và làm việc với tài liệu. |
 | Tài liệu | Tạo và sửa TXT/CSV, nhập tài liệu Office/PDF, đọc hoặc tải xuống, đổi tên, di chuyển, sao chép, đưa vào thùng rác và khôi phục. |
 | Quota tài khoản | Admin xem tổng số file của nhân viên trên tất cả máy, số file theo từng máy và điều chỉnh một hạn mức chung. |
 | Phần mềm | Admin khai báo App/Service từng mục hoặc hàng loạt cho một hay nhiều máy. Nhân viên xem danh sách và gửi yêu cầu xóa có Admin xác nhận tại máy. |
@@ -47,7 +47,7 @@ Mở website → Chọn máy → Đăng nhập tài khoản Employee
                               └── Chọn máy khác
 ```
 
-Đường dẫn gốc `/` đưa người dùng đến `/employee`. Trang đăng nhập hiển thị tên và mã của máy đã chọn. Mọi Employee đang hoạt động được sử dụng các máy Desktop, Laptop và Server ở trạng thái **Sẵn sàng** hoặc **Đã bàn giao**.
+Đường dẫn gốc `/` đưa người dùng đến `/employee`. Trang đăng nhập hiển thị tên và mã của máy đã chọn. Mọi Employee đang hoạt động được sử dụng các máy Desktop, Laptop và Server ở trạng thái **Sẵn sàng** hoặc **Đã bàn giao** khi máy không bị khóa. Tài khoản **Admin** và **Technician** cũng có thể đăng nhập máy (vào profile riêng, miễn quota và miễn chu kỳ nhắc đổi mật khẩu 7 ngày).
 
 ### Cổng Admin
 
@@ -75,7 +75,16 @@ Bàn giao ghi nhận người chịu trách nhiệm về tài sản. Quyền s�
 
 Mỗi máy có tối đa một phiên đang sử dụng hợp lệ. F5 khôi phục đúng Desktop khi phiên và quyền truy cập còn hiệu lực. Khi tab gửi tín hiệu rời trang, máy chủ dành **60 giây** để người dùng quay lại trước khi giải phóng máy. Đổi tab hoặc thu nhỏ cửa sổ vẫn giữ phiên. Nếu tín hiệu rời trang chưa được gửi, phiên tiếp tục chịu hạn gốc tối đa **8 giờ**.
 
-Bấm **Đăng xuất** kết thúc phiên ngay và đưa nhân viên về trang đăng nhập của cùng máy. Nhân viên có thể chọn **Chọn máy khác** tại đây.
+Bấm **Đăng xuất** kết thúc phiên ngay và đưa người dùng về trang đăng nhập của cùng máy. Tại đây có thể chọn **Chọn máy khác**.
+
+### Khóa máy và mã hóa dữ liệu hai chiều
+
+Khi nghi ngờ lộ tài khoản nhân viên hoặc ID máy, Admin có thể **Khóa máy** tại **Tài sản**:
+
+- **Gỡ và chặn nhân viên:** kết thúc ngay mọi phiên Employee đang mở trên máy đó và chặn Employee đăng nhập lại (`423 DEVICE_LOCKED`). Trang chọn máy hiển thị nhãn **Đã khóa**.
+- **Mã hóa hai chiều AES-256-GCM:** sinh khóa dữ liệu (DEK) ngẫu nhiên 256-bit cho máy, bọc bằng khóa chủ của máy chủ (`MachineLock__MasterKey`), và mã hóa toàn bộ nội dung file thuộc các profile Employee trên máy với nonce ngẫu nhiên cho từng file.
+- **Duy trì quyền quản trị:** trong lúc máy đang khóa, tài khoản **Admin** và **Technician** vẫn đăng nhập được vào profile riêng của mình trên máy đó (không xem nội dung file của Employee).
+- **Mở khóa và khôi phục:** khi Admin bấm **Mở khóa máy**, hệ thống giải mã toàn bộ file Employee về đúng từng byte ban đầu và cho phép Employee đăng nhập trở lại. Tiến trình theo dõi cờ mã hóa trên từng file để tự tiếp tục an toàn nếu máy chủ dừng giữa chừng.
 
 ### Quyền xem và thao tác file
 
@@ -231,8 +240,9 @@ npm --prefix frontend/admin run dev -- --host 127.0.0.1
 File `backend/docker-compose.yml` đóng gói đầy đủ ba dịch vụ: `postgres` (PostgreSQL 16), `api` (ASP.NET Core 10) và `web` (Nginx phục vụ bản build React và reverse-proxy `/api` sang `api:8080`).
 
 ```bash
-# Đặt khóa ký JWT riêng (bắt buộc tối thiểu 32 byte)
+# Đặt khóa ký JWT và khóa chủ mã hóa khóa máy (bắt buộc tối thiểu 32 byte)
 export JWT_SECRET='thay-bang-khoa-bi-mat-toi-thieu-32-ky-tu-an-toan'
+export MACHINE_LOCK_MASTER_KEY='thay-bang-khoa-chu-ma-hoa-may-toi-thieu-32-ky-tu'
 
 # Chỉ bắt buộc khi database hoàn toàn trống chưa có tài khoản admin
 export SEED_ADMIN_PASSWORD='MatKhauAdmin@123'
@@ -259,7 +269,7 @@ Repository đã cấu hình sẵn `render.yaml`, `backend/src/ITManagement.API/D
      ```
 2. **Render (Backend .NET 10 Docker):**
    - Chọn **New → Blueprint** và kết nối repository (Render tự đọc `render.yaml` ở thư mục gốc), hoặc tạo **Web Service (Docker)** với `Root Directory = backend`, `Dockerfile Path = src/ITManagement.API/Dockerfile`, `Health Check Path = /health`.
-   - Chỉ cần dán 3 biến môi trường (`JWT_SECRET` được Render tự sinh sẵn):
+   - Chỉ cần dán 3 biến môi trường (`JWT_SECRET` và `MACHINE_LOCK_MASTER_KEY` được Render tự sinh sẵn):
      - `DATABASE_URL` = dán thẳng Connection string từ Neon (`postgresql://...`)
      - `FRONTEND_URL` = dán domain Vercel sau bước 3 (ví dụ `https://it-desk.vercel.app`)
      - `SEED_ADMIN_PASSWORD` = mật khẩu admin (chỉ cần khi DB Neon đang trống; nếu đã nạp `itmanagement.sql` thì hệ thống giữ nguyên tài khoản cũ)
@@ -280,6 +290,7 @@ API đọc cấu hình từ `appsettings.json`, `appsettings.Development.json` v
 | --- | --- |
 | `ConnectionStrings__DefaultConnection` | Chuỗi kết nối PostgreSQL (`Host=...;Port=5432;Database=...;Username=...;Password=...`) |
 | `Jwt__Secret` | Khóa ký JWT riêng, tối thiểu 32 byte |
+| `MachineLock__MasterKey` | Khóa chủ bọc DEK khi khóa máy (AES-256-GCM), tối thiểu 32 byte hoặc Base64 32 byte (biến thay thế: `MACHINE_LOCK_MASTER_KEY`) |
 | `Simulation__UseAgent` | `false` cho luồng mô phỏng web |
 | `Simulation__StorageRoot` | Đường dẫn kho tài liệu mô phỏng |
 | `FileStorage__RootPath` | Đường dẫn gốc kho lưu trữ file |
@@ -322,7 +333,7 @@ unset Database__InitializeOnStartup SeedAdmin__Password
 dotnet run --project backend/src/ITManagement.API --launch-profile http
 ```
 
-Tài khoản quản trị khởi tạo là `admin`. Bộ migration PostgreSQL hiện hành nằm trong `backend/src/ITManagement.Infrastructure/Persistence/PostgreSqlMigrations` (`InitialPostgreSql`).
+Tài khoản quản trị khởi tạo là `admin`. Bộ migration PostgreSQL hiện hành nằm trong `backend/src/ITManagement.Infrastructure/Persistence/PostgreSqlMigrations` (`InitialPostgreSql`, `AddMachineLockAndEncryption`).
 
 ### Xem thử giao diện
 

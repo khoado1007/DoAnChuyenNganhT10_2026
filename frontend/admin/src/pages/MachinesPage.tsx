@@ -1,7 +1,7 @@
-import { DesktopOutlined } from '@ant-design/icons';
+import { DesktopOutlined, LockOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Space, Tag, Typography } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
-import { api, deviceSessions, getToken } from '../api/auth';
+import { api, clearSession, deviceSessions, getToken } from '../api/auth';
 import type { Machine, MachineProfile } from '../api/machines';
 import { isDemoMode } from '../demo/mode';
 import type { UserResponse } from '../types/auth';
@@ -33,18 +33,19 @@ function MachineShell({ actions, children }: { actions?: ReactNode; children: Re
   </main>;
 }
 
-function EmployeeDesktop({ initialProfile, session, openTickets }: {
-  initialProfile: MachineProfile; session: ReturnType<typeof useMachineSession>; openTickets: () => void;
+function EmployeeDesktop({ initialProfile, session, user, openTickets }: {
+  initialProfile: MachineProfile; session: ReturnType<typeof useMachineSession>; user: UserResponse | null; openTickets: () => void;
 }) {
   const [accountOpen, setAccountOpen] = useState(false);
   const files = useDesktopFiles(initialProfile, session.returnToLogin);
   const busy = session.leaving || files.busy;
   return <MachineShell actions={<>
-    <Button disabled={busy} onClick={openTickets}>Yêu cầu hỗ trợ</Button>
+    {user && user.role !== 'Employee' && <Tag color={user.role === 'Admin' ? 'gold' : 'cyan'}>{user.role === 'Admin' ? 'Quản trị viên' : 'Kỹ thuật viên'}</Tag>}
+    {user?.role === 'Employee' && <Button disabled={busy} onClick={openTickets}>Yêu cầu hỗ trợ</Button>}
     <Button disabled={busy} onClick={() => void session.leave()}>Đăng xuất / Đổi máy</Button>
   </>}>
     {(session.error || files.error) && <Alert type="error" showIcon message={session.error || files.error} style={{marginBottom:16}}/>}
-    <PasswordReminder editing={accountOpen || busy} onChange={() => setAccountOpen(true)}/>
+    {user?.role === 'Employee' && <PasswordReminder editing={accountOpen || busy} onChange={() => setAccountOpen(true)}/>}
     <Button style={{marginBottom:16}} disabled={busy} onClick={() => setAccountOpen(true)}>Thông tin tài khoản</Button>
     {accountOpen && <EmployeeAccountModal onClose={() => setAccountOpen(false)} onPasswordChanged={session.afterPasswordChange}/>}
     <MachineWorkspace session={initialProfile}>
@@ -79,15 +80,18 @@ export default function MachinesPage({ path, navigate, user, onUserChange }: Pag
     </>}
   </main>;
   if (session.profile) return <EmployeeDesktop key={session.profile.sessionId} initialProfile={session.profile}
-    session={session} openTickets={() => navigate('/employee/tickets')}/>;
+    session={session} user={user} openTickets={() => navigate('/employee/tickets')}/>;
 
   const listError = listStatus === 'error' && <Alert type="error" showIcon message="Chưa tải được danh sách máy."
     action={<Button onClick={() => setAttempt(value => value + 1)}>Thử lại</Button>}/>;
   if (device) {
     const machine = machines.find(item => item.id === device);
-    return <LoginPage key={device} isAdminRoute={false} machine={{name:machine?.name ?? device, assetCode:machine?.assetCode}}
-      signedInEmployee={user?.role === 'Employee' && getToken() && !deviceSessions.read() ? user : undefined}
+    const canReuseSignedIn = Boolean(user && getToken() && !deviceSessions.read() && !(machine?.locked && user.role === 'Employee'));
+    return <LoginPage key={device} isAdminRoute={false} machine={{name:machine?.name ?? device, assetCode:machine?.assetCode, locked:machine?.locked}}
+      signedInEmployee={canReuseSignedIn ? user! : undefined}
+      onSwitchAccount={() => { clearSession(); onUserChange(null); }}
       onLogin={session.enter} onChooseMachine={() => navigate('/employee')} notice={<>
+        {machine?.locked && <Alert type="warning" showIcon message="Máy đang bị khóa bảo mật" description="Dữ liệu nhân viên trên máy đã được mã hóa. Chỉ tài khoản Quản trị viên hoặc Kỹ thuật viên mới có thể đăng nhập." style={{marginBottom:12}}/>}
         {session.passwordChanged && <Alert type="success" showIcon message="Đã đổi mật khẩu" description="Hãy đăng nhập lại bằng mật khẩu mới."/>}
         {session.error && <Alert type="error" showIcon message={session.error}/>}
         {listError}
@@ -95,15 +99,18 @@ export default function MachinesPage({ path, navigate, user, onUserChange }: Pag
   }
   return <MachineShell><section className="machine-chooser">
     <div className="machine-intro"><span>WORKSTATION / 01</span><h1>Chọn nơi làm việc của bạn.</h1>
-      <p>Chọn máy trước khi đăng nhập. Tài khoản nhân viên đang hoạt động có thể dùng mọi máy đang hoạt động. Tài liệu lưu theo máy. Quota dùng chung trên tất cả máy của tài khoản.</p>
+      <p>Chọn máy trước khi đăng nhập. Tài khoản đang hoạt động có thể dùng các máy mở. Máy đang bị khóa bảo mật chỉ dành cho Quản trị viên hoặc Kỹ thuật viên.</p>
     </div>
     {listStatus === 'loading' && <p role="status">Đang tải danh sách máy…</p>}
     {listError}
     {listStatus === 'ready' && (machines.length === 0 ? <p role="status">Chưa có máy khả dụng.</p> :
-      <div className="machine-grid">{machines.map(machine =>
-        <Card className="machine-card" key={machine.id} title={<><DesktopOutlined className="machine-icon"/><span>{machine.name}</span></>}>
-          <p>{machine.assetCode} <Tag color="blue">Mô phỏng</Tag></p>
-          <Button type="primary" block onClick={() => navigate(`/machines/${machine.id}/login`)}>Chọn máy →</Button>
-        </Card>)}</div>)}
+      <div className="machine-grid">{machines.map(machine => {
+        const blockedForEmployee = Boolean(machine.locked && (!user || user.role === 'Employee'));
+        return <Card className="machine-card" key={machine.id} title={<><DesktopOutlined className="machine-icon"/><span>{machine.name}</span></>}>
+          <p>{machine.assetCode} <Tag color="blue">Mô phỏng</Tag> {machine.locked && <Tag color="red" icon={<LockOutlined />}>Đã khóa</Tag>}</p>
+          <Button type="primary" block disabled={blockedForEmployee} onClick={() => navigate(`/machines/${machine.id}/login`)}>{blockedForEmployee ? 'Đã khóa' : 'Chọn máy →'}</Button>
+          {blockedForEmployee && <Button type="link" block onClick={() => navigate(`/machines/${machine.id}/login`)}>Đăng nhập quản trị →</Button>}
+        </Card>;
+      })}</div>)}
   </section></MachineShell>;
 }

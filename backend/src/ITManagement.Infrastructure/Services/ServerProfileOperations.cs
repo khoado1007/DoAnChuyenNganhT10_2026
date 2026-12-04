@@ -38,7 +38,7 @@ public sealed partial class ProfileOperationService
 
     private async Task<ProfileSnapshot> ExecuteServerOperationAsync(Guid assetId, Guid sessionId, FileActionRequest request, CancellationToken ct)
     {
-        if (current.Role != UserRole.Employee || current.UserId is not Guid userId) throw Forbidden();
+        if (!CanUseMachine(current.Role) || current.UserId is not Guid userId) throw Forbidden();
         if (request.RequestId == Guid.Empty) throw InvalidFile("Thiếu mã thao tác.");
         if (!new[] { "ensure", "list", "create", "read", "write", "rename", "move", "copy", "delete", "restore" }.Contains(request.Kind))
             throw InvalidFile("Thao tác không được hỗ trợ.");
@@ -72,6 +72,8 @@ public sealed partial class ProfileOperationService
         {
             file = files.SingleOrDefault(f => f.Id == request.FileId) ?? throw new SimulationException(404, "FILE_NOT_FOUND", "Không tìm thấy file trong profile hiện tại.");
             if ((request.Kind == "restore") != (file.Folder == "RecycleBin")) throw InvalidFile("Trạng thái file không phù hợp thao tác.");
+            if (file.Encrypted && request.Kind is "read" or "write" or "copy")
+                throw new SimulationException(423, "FILE_ENCRYPTED", "Nội dung file đang ở trạng thái mã hóa khóa máy; cần mở khóa máy trước.");
         }
         void Unique(string folder, string name, Guid? except = null)
         {

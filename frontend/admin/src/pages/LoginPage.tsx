@@ -12,12 +12,13 @@ const { Text, Title } = Typography;
 type LoginProps = {
   onLogin: (user: UserResponse) => void | Promise<void>;
   isAdminRoute: boolean;
-  machine?: { name: string; assetCode?: string };
+  machine?: { name: string; assetCode?: string; locked?: boolean };
   signedInEmployee?: UserResponse;
+  onSwitchAccount?: () => void;
   onChooseMachine?: () => void;
   notice?: ReactNode;
 };
-export default function LoginPage({ onLogin, isAdminRoute, machine, signedInEmployee, onChooseMachine, notice }: LoginProps) {
+export default function LoginPage({ onLogin, isAdminRoute, machine, signedInEmployee, onSwitchAccount, onChooseMachine, notice }: LoginProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [form] = Form.useForm<LoginRequest>();
@@ -30,7 +31,13 @@ export default function LoginPage({ onLogin, isAdminRoute, machine, signedInEmpl
     try {
       const user = values ? await login(values) : signedInEmployee;
       if (!user) return;
-      if (!canUseLoginPortal(isAdminRoute, user.role) || (machine && user.role !== 'Employee')) {
+      if (machine) {
+        if (machine.locked && user.role === 'Employee') {
+          clearSession();
+          setError('Máy đang bị khóa bởi Quản trị viên. Chỉ tài khoản Quản trị viên hoặc Kỹ thuật viên mới được đăng nhập.');
+          return;
+        }
+      } else if (!canUseLoginPortal(isAdminRoute, user.role)) {
         clearSession();
         setError('Tài khoản không có quyền đăng nhập tại cổng này.');
         return;
@@ -76,11 +83,14 @@ export default function LoginPage({ onLogin, isAdminRoute, machine, signedInEmpl
       <Text className="login-footnote">IT Asset &amp; Service Management</Text>
     </section>
     <section className="login-form-panel"><div className="login-form-wrap">
-      <span className="login-icon"><UserOutlined /></span><Text className="eyebrow">KHU VỰC NHÂN VIÊN</Text>
+      <span className="login-icon"><UserOutlined /></span><Text className="eyebrow">{machine?.locked ? "KHU VỰC QUẢN TRỊ MÁY TRẠM" : "KHU VỰC LÀM VIỆC"}</Text>
       <Title level={2}>{machine ? machine.name : "Chào mừng trở lại"}</Title>
-      {machine && <p>{machine.assetCode && <>Mã tài sản <strong>{machine.assetCode}</strong> · </>}Máy đã chọn</p>}<Text className="muted login-intro">{signedInEmployee ? `Đã đăng nhập với tài khoản ${signedInEmployee.username}.` : "Đăng nhập bằng tài khoản nội bộ được cấp."}</Text>
+      {machine && <p>{machine.assetCode && <>Mã tài sản <strong>{machine.assetCode}</strong> · </>}{machine.locked ? 'Máy đang khóa bảo mật' : 'Máy đã chọn'}</p>}<Text className="muted login-intro">{signedInEmployee ? `Đã đăng nhập với tài khoản ${signedInEmployee.username} (${signedInEmployee.role === 'Admin' ? 'Quản trị viên' : signedInEmployee.role === 'Technician' ? 'Kỹ thuật viên' : 'Nhân viên'}).` : machine?.locked ? "Chỉ tài khoản Quản trị viên hoặc Kỹ thuật viên được phép đăng nhập máy đang khóa." : "Đăng nhập bằng tài khoản nội bộ hoặc quản trị được cấp."}</Text>
       {notice}
-      {signedInEmployee ? <Button type="primary" block size="large" loading={loading} onClick={() => void submit()}>Mở Desktop</Button> : loginForm}
+      {signedInEmployee ? <>
+        <Button type="primary" block size="large" loading={loading} onClick={() => void submit()}>Mở Desktop</Button>
+        {onSwitchAccount && <Button type="link" disabled={loading} onClick={onSwitchAccount}>Đổi tài khoản khác</Button>}
+      </> : loginForm}
       {onChooseMachine && <Button type="link" disabled={loading} onClick={onChooseMachine}>Chọn máy khác</Button>}
     </div><Text className="login-copyright">© {new Date().getFullYear()} IT Desk · Hệ thống quản lý CNTT nội bộ</Text></section>
   </main>;

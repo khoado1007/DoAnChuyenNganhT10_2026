@@ -30,6 +30,7 @@ services:
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
       - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=${POSTGRES_DB:-itmanagement};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
       - Jwt__Secret=${JWT_SECRET:-}
+      - MachineLock__MasterKey=${MACHINE_LOCK_MASTER_KEY:-}
       - SeedAdmin__Password=${SEED_ADMIN_PASSWORD:-}
       - Database__InitializeOnStartup=${DATABASE_INIT_ON_STARTUP:-true}
       - Simulation__UseAgent=false

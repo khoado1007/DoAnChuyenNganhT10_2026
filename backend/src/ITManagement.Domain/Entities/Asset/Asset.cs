@@ -19,6 +19,13 @@ public class Asset : BaseEntity
     public decimal? PurchasePrice { get; set; }
     public string Location { get; set; } = string.Empty;
     public string Notes { get; set; } = string.Empty;
+    public MachineLockState LockState { get; set; } = MachineLockState.Unlocked;
+    public DateTime? LockedAt { get; set; }
+    public Guid? LockedById { get; set; }
+    public string? LockReason { get; set; }
+    public string? WrappedKey { get; set; }
+
+    public bool IsLocked => LockState != MachineLockState.Unlocked;
 
     // Navigation
     public ICollection<AssetAssignment> Assignments { get; set; } = [];

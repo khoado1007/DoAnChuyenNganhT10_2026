@@ -4,7 +4,7 @@ import type { AssetResponse } from '../types/asset.ts';
 import type { MachineProfile, ProfileFile } from '../api/machines.ts';
 import { createUuid } from '../utils/uuid.ts';
 
-type DemoFile = ProfileFile & { content: string };
+type DemoFile = ProfileFile & { content: string; encrypted?: boolean };
 type Profile = { id: string; userId: string; deviceId: string; files: DemoFile[]; trash: DemoFile[] };
 type Session = { id: string; userId: string; deviceId: string; profileId: string };
 type Assignment = { id: string; assetId: string; userId: string; username: string; status: string; assignedAt: string; assignedBy: string; notes: string; returnedAt: string | null; closedBy: string | null; closeNotes: string | null };
@@ -60,11 +60,13 @@ export function createDemoFetch(): typeof fetch {
   const agents = assets.slice(0, 2).map((asset, index) => ({ id: `agent-${index}`, assetId: asset.id, assetCode: asset.assetCode, assetStatus: asset.status, instanceId: `DEMO-${index + 1}`, policy: 'active', mode: index === 0 ? 'real' : 'simulated', hostname: asset.assetCode, os: 'Windows 11 · dữ liệu demo', cpu: 'Intel Core i5', ramBytes: 16 * 1024 ** 3, agentVersion: 'Demo UI', revokedAt: null as string | null, revokedReason: null as string | null }));
   const replay = new Map<string, string>();
   function snapshot(session: Session, profile: Profile, contentBase64?: string): MachineProfile {
+    const owner = users.find(u => u.id === session.userId)!;
+    const exempt = owner.role !== 'Employee';
     const used = accountUsed(profile.userId), limit = accountLimit(profile.userId);
     return { sessionId: session.id, deviceId: session.deviceId, profileId: profile.id,
-      domainId: `COMPANY\\${users.find(u => u.id === session.userId)!.username}`, deviceName: assets.find(a => a.id === session.deviceId)!.name,
-      files: [...profile.files, ...profile.trash.map(file => ({ ...file, folder: 'RecycleBin' }))].map(({ content: _content, ...file }) => file),
-      quota: { maxFiles: limit, usedFiles: used, reservedFiles: 0, remainingFiles: Math.max(0, limit - used), overQuota: used > limit }, contentBase64 };
+      domainId: `COMPANY\\${owner.username}`, deviceName: assets.find(a => a.id === session.deviceId)!.name,
+      files: [...profile.files, ...profile.trash.map(file => ({ ...file, folder: 'RecycleBin' }))].map(({ content: _content, encrypted: _enc, ...file }) => file),
+      quota: { maxFiles: exempt ? 0 : limit, usedFiles: used, reservedFiles: 0, remainingFiles: exempt ? 999999 : Math.max(0, limit - used), overQuota: !exempt && used > limit, exempt }, contentBase64 };
   }
   function page<T extends object>(rows: T[], url: URL) {
     const search = (url.searchParams.get('search') ?? '').toLocaleLowerCase('vi');
@@ -88,17 +90,45 @@ export function createDemoFetch(): typeof fetch {
       if (!user || body.password !== passwords.get(user.id)) return fail('Sai tài khoản demo hoặc mật khẩu. Dùng Demo@12345.', 401);
       return response({ accessToken: `preview:${user.id}`, user });
     }
-    if (path === '/machines') return response(assets.filter(a => !['Disabled', 'Retired', 'UnderMaintenance'].includes(a.status)).map(a => ({ id: a.id, assetCode: a.assetCode, name: a.name, mode: 'simulated' })));
+    if (path === '/machines') return response(assets.filter(a => ['Desktop', 'Laptop', 'Server'].includes(a.type) && !['Disabled', 'Retired', 'UnderMaintenance'].includes(a.status)).map(a => ({ id: a.id, assetCode: a.assetCode, name: a.name, mode: 'simulated', locked: Boolean(a.lockState && a.lockState !== 'Unlocked') })));
     if (path === '/not-implemented') return fail('Chức năng chưa có trong demo.', 404);
     if (!actor) return fail('Vui lòng đăng nhập tài khoản demo.', 401);
     if (path === '/auth/me') return response(actor);
     if (path === '/me/assets') return response(assignments.filter(a => a.userId === actor.id && a.status === 'Active').map(a => ({ ...a, assetName: assets.find(x => x.id === a.assetId)?.name, assetCode: assets.find(x => x.id === a.assetId)?.assetCode })));
 
-    const machineMatch = path.match(/^\/machines\/([^/]+)\/(sessions|profile|information|file-details|logout|files\/operations|software\/([^/]+)\/remove)$/);
+    const lockMatch = path.match(/^\/machines\/([^/]+)\/(lock|unlock)$/);
+    if (lockMatch) {
+      if (actor.role !== 'Admin') return fail('Chỉ Quản trị viên mới có quyền khóa hoặc mở khóa máy.', 403);
+      const [, deviceId, lockAction] = lockMatch;
+      const device = assets.find(a => a.id === deviceId);
+      if (!device) return fail('Không tìm thấy tài sản.', 404);
+      const employeeProfiles = profiles.filter(p => p.deviceId === deviceId && users.find(u => u.id === p.userId)?.role === 'Employee');
+      const countEncrypted = () => employeeProfiles.reduce((n, p) => n + [...p.files, ...p.trash].filter(f => f.encrypted).length, 0);
+      const lockPayload = () => ({ assetId: device.id, lockState: device.lockState ?? 'Unlocked', locked: Boolean(device.lockState && device.lockState !== 'Unlocked'), lockedAt: device.lockedAt ?? null, lockedById: actor.id, lockedByName: actor.fullName, reason: device.lockReason ?? null, encryptedFiles: countEncrypted() });
+      if (lockAction === 'lock' && method === 'GET') return response(lockPayload());
+      if (lockAction === 'lock' && method === 'POST') {
+        for (let i = sessions.length - 1; i >= 0; i--) {
+          const owner = users.find(u => u.id === sessions[i].userId);
+          if (sessions[i].deviceId === deviceId && owner?.role === 'Employee') sessions.splice(i, 1);
+        }
+        for (const p of employeeProfiles) for (const f of [...p.files, ...p.trash]) if (!f.encrypted) { f.content = btoa(`ENC:${f.content}`); f.encrypted = true; }
+        device.lockState = 'Locked'; device.lockedAt = now(); device.lockReason = body.reason?.trim() || null; device.updatedAt = now();
+        return response(lockPayload());
+      }
+      if (lockAction === 'unlock' && method === 'POST') {
+        for (const p of employeeProfiles) for (const f of [...p.files, ...p.trash]) if (f.encrypted) { f.content = atob(f.content).replace(/^ENC:/, ''); f.encrypted = false; }
+        device.lockState = 'Unlocked'; device.lockedAt = null; device.lockReason = null; device.updatedAt = now();
+        return response(lockPayload());
+      }
+    }
+
+    const machineMatch = path.match(/^\/machines\/([^/]+)\/(sessions|page|profile|information|file-details|logout|files\/operations|software\/([^/]+)\/remove)$/);
     if (machineMatch) {
       const [, deviceId, action] = machineMatch;
       const device = assets.find(a => a.id === deviceId);
-      if (!device || ['Disabled', 'Retired', 'UnderMaintenance'].includes(device.status) || actor.role !== 'Employee') return fail('Tài khoản hoặc máy không hoạt động, hoặc tài khoản không phải nhân viên.', 403);
+      if (!device || ['Disabled', 'Retired', 'UnderMaintenance'].includes(device.status)) return fail('Thiết bị không khả dụng.', 403);
+      if (device.lockState && device.lockState !== 'Unlocked' && actor.role === 'Employee') return fail('Máy đang bị khóa bởi Quản trị viên. Chỉ tài khoản quản trị mới được sử dụng.', 423);
+      if (action === 'page') return new Response(null, { status: 204 });
       let profile = profiles.find(p => p.userId === actor.id && p.deviceId === deviceId);
       if (action === 'sessions') {
         const other = sessions.find(s => s.deviceId === deviceId && s.userId !== actor.id);
@@ -157,7 +187,7 @@ export function createDemoFetch(): typeof fetch {
         try { if (atob(content).length > 8 * 1024 * 1024) return fail('Giới hạn kỹ thuật 8 MiB mỗi file.', 413); }
         catch { return fail('Nội dung file không hợp lệ.'); }
       }
-      if (['create', 'copy', 'restore'].includes(body.kind) && accountUsed(actor.id) >= accountLimit(actor.id)) return fail('Đã đạt giới hạn file của tài khoản.', 409);
+      if (['create', 'copy', 'restore'].includes(body.kind) && actor.role === 'Employee' && accountUsed(actor.id) >= accountLimit(actor.id)) return fail('Đã đạt giới hạn file của tài khoản.', 409);
       if (['read', 'write', 'rename', 'move', 'copy', 'delete'].includes(body.kind) && !file) return fail('Không tìm thấy file trong profile của bạn.', 404);
       if (['create', 'rename', 'copy'].includes(body.kind) && (!validName(name) || duplicate(name, folder, body.kind === 'rename' ? file?.fileId : undefined))) return fail('Tên file không hợp lệ hoặc đã tồn tại.', 409);
       let readContent: string | undefined;
@@ -371,7 +401,7 @@ export function createDemoFetch(): typeof fetch {
       if (action === 'revoke') { for (const key of grants) if (key.startsWith(`${id}:`)) grants.delete(key); for (let i = sessions.length - 1; i >= 0; i--) if (sessions[i].deviceId === id) sessions.splice(i, 1); }
       return response(assignment);
     }
-    if (path === '/profiles') return response(profiles.map(p => ({ profileId: p.id, userId: p.userId, username: users.find(u => u.id === p.userId)?.username, deviceId: p.deviceId, deviceName: assets.find(a => a.id === p.deviceId)?.name, maxFiles: accountLimit(p.userId), usedFiles: p.files.length, storageBackend: 'Server' })));
+    if (path === '/profiles') return response(profiles.filter(p => users.find(u => u.id === p.userId)?.role === 'Employee').map(p => ({ profileId: p.id, userId: p.userId, username: users.find(u => u.id === p.userId)?.username, deviceId: p.deviceId, deviceName: assets.find(a => a.id === p.deviceId)?.name, maxFiles: accountLimit(p.userId), usedFiles: p.files.length, storageBackend: 'Server' })));
     if (/^\/profiles\/[^/]+\/quota$/.test(path) && method === 'PUT') {
       const profile = profiles.find(p => p.id === path.split('/')[2]);
       if (!profile) return fail('Không tìm thấy profile.', 404);

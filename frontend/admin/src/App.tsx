@@ -36,7 +36,7 @@ export default function App() {
     const saved = deviceSessions.read();
     if (saved && getToken()) {
       try { await endMachineSession(saved); }
-      catch (cause) { if (!(cause instanceof ApiError && [401,403].includes(cause.status))) { setError('Chưa thể đăng xuất máy. Vui lòng thử lại.'); return; } }
+      catch (cause) { if (!(cause instanceof ApiError && [401,403,423].includes(cause.status))) { setError('Chưa thể đăng xuất máy. Vui lòng thử lại.'); return; } }
     }
     clearSession();
     setUser(null);
@@ -84,7 +84,7 @@ export default function App() {
         if (saved && !isMachinePath(window.location.pathname)) {
           try { await reportMachinePage(false); }
           catch (cause) {
-            if (cause instanceof ApiError && cause.status === 403) {
+            if (cause instanceof ApiError && [403, 423].includes(cause.status)) {
               clearSession(); setUser(null); navigate(`/machines/${saved.deviceId}/login`, true); return;
             }
             throw cause;

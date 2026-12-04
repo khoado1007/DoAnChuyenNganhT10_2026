@@ -650,3 +650,30 @@ Dọn cache17/11 chưa thực hiện: lệnh xóa17 file cache (~179KiB) bị b�
 - Chuyển tầng `ITManagement.Infrastructure` sang `Npgsql.EntityFrameworkCore.PostgreSQL` `10.0.3`: đổi toàn bộ khóa dòng `WITH (UPDLOCK, ROWLOCK)` sang `FOR UPDATE`, sequence `ticket_number_seq` sang `nextval('ticket_number_seq')`, xử lý vi phạm ràng buộc duy nhất bằng `PostgresException` (`23505`), chuẩn hóa tìm kiếm không phân biệt hoa thường và tạo migration `20261203135532_InitialPostgreSql` trong `Persistence/PostgreSqlMigrations` (giữ nguyên các thư mục migration cũ để đối chiếu).
 - Sao chép toàn bộ 200 bản ghi trên 24 bảng từ LocalDB `ITManagement` sang Docker PostgreSQL `itmanagement` trong một giao dịch (khớp 100% số dòng từng bảng, `PasswordHash`/`SecurityStamp` của cả 7 tài khoản và trạng thái sequence `ticket_number_seq` = 1 `is_called=true`), xuất thêm bản `pg_dump` UTF-8 tại `artifacts/backups/itmanagement-postgres.bak`. Kho file vật lý `storage/simulation` trên máy local hiện chưa có blob (đã dọn ở lượt trước); 17 bản ghi metadata trong `profile_files` được bảo toàn nguyên vẹn.
 - Cập nhật bộ kiểm thử tích hợp sang PostgreSQL (tự tạo và dọn database `itmanagement_test_<GUID>` độc lập cho từng fixture): đạt **128/128 PASS**, build backend `0 warning / 0 error`, build frontend thành công. Cập nhật `README.md` với hướng dẫn chạy phát triển và triển khai bằng Docker Compose / Cloud.
+
+### 04/12/2026 — Khóa máy bảo mật (mã hóa AES-256-GCM hai chiều) và đăng nhập máy bằng tài khoản quản trị
+- Triển khai tính năng **Khóa/Mở khóa máy** trên cổng Admin (**Tài sản** → `MachineLockModal`, API `GET/POST /api/machines/{id}/lock`, `POST /api/machines/{id}/unlock` chỉ dành cho `Admin`):
+  - Khi khóa máy: kết thúc ngay mọi phiên `Employee` đang hoạt động trên máy đó, chặn `Employee` đăng nhập lại (`423 DEVICE_LOCKED`), sinh khóa dữ liệu (DEK) ngẫu nhiên 256-bit bọc bằng khóa chủ của máy chủ (`MachineLock__MasterKey` / `MACHINE_LOCK_MASTER_KEY`), và mã hóa hai chiều **AES-256-GCM** (có xác thực toàn vẹn kèm AAD theo máy + profile) toàn bộ blob dữ liệu thuộc các profile `Employee` trên máy.
+  - Theo dõi trạng thái chuyển tiếp `Unlocked → Locking → Locked → Unlocking → Unlocked` cùng cờ `Encrypted` trên từng file để tự động tiếp tục an toàn nếu máy chủ dừng giữa chừng; khi mở khóa, giải mã nguyên vẹn từng byte về trạng thái ban đầu và ghi sự kiện `MachineLocked` / `MachineUnlocked` vào `app_audit_events`.
+- Mở quyền đăng nhập máy (`/machines/{id}/login`) cho cả **Admin** và **Technician** (kể cả khi máy đang ở trạng thái khóa bảo mật): mỗi tài khoản có profile riêng biệt trên máy, không xem được nội dung file của nhân viên, được miễn hạn mức quota và miễn chu kỳ nhắc đổi mật khẩu 7 ngày.
+- Tạo migration PostgreSQL `20261204132959_AddMachineLockAndEncryption`, kiểm chứng áp dụng trực tiếp trên nhánh kiểm thử Neon phân tách từ `production`, đạt toàn bộ kiểm thử tích hợp mới (`MachineLockAndAdminLoginTests`) và hồi quy (`ServerSimulationTests`, `DeviceSessionTests`, `AuditAdminTests`), build backend (`0 warning, 0 error`) và frontend (`tsc + vite`) thành công.
+
+### 04/12/2026 — Backlog rà soát hoàn thiện MVP và chuẩn bị bảo vệ đồ án
+
+#### A. Lỗ hổng logic nghiệp vụ cần rà soát / bổ sung
+- [ ] **Offboarding Guard khi khóa hoặc cho nghỉ việc tài khoản (`UserService.UpdateAsync`):** kiểm tra `asset_assignments` đang `Active` trước khi cho phép chuyển `Status` sang `Inactive` (bắt buộc thu hồi thiết bị đang giữ trước), đồng thời xử lý hoặc cảnh báo các ticket `InProgress` đang phân công cho `Technician` bị khóa/đổi vai trò.
+- [ ] **Liên kết Thiết bị (`AssetId?`) với Ticket hỗ trợ (`Ticket`):** thêm khóa ngoại tùy chọn `AssetId` vào `tickets` để gắn yêu cầu hỗ trợ với đúng máy đang gặp sự cố (khép kín luồng ITAM ↔ ITSM).
+- [ ] **Giới hạn Cấu hình mô phỏng theo loại tài sản:** ẩn/chặn cấu hình RAM, CPU, OS và thêm App/Service hàng loạt đối với `Printer`, `NetworkDevice`, `Other` (chỉ áp dụng cho `Desktop`, `Laptop`, `Server`).
+- [ ] **Luồng trạng thái Ticket:** cân nhắc cho phép `Reopen` (`Resolved → InProgress`) khi nhân viên phản hồi sự cố chưa dứt điểm, hoặc đồng bộ các giá trị `TicketStatus` chưa dùng (`Assigned`, `Cancelled`).
+- [ ] **Đóng phiên máy ngay khi chuyển vòng đời thiết bị (`AssetService.UpdateAsync`):** khi đổi tài sản sang `UnderMaintenance` hoặc `Disabled`, cập nhật `EndedAt = UtcNow` ngay cho phiên `device_sessions` đang mở.
+
+#### B. Checklist chống sự cố khi đứng demo bảo vệ
+- [ ] **Khắc phục ổ đĩa tạm (Ephemeral Disk) trên Render Free:** không dùng lại file mẫu tạo từ hôm trước sau khi container ngủ/redeploy (tránh lỗi `409 STORAGE_FILE_MISSING`); dọn các bản ghi `profile_files` cũ không có blob vật lý trước giờ demo hoặc demo tạo/khóa/giải mã file trực tiếp ngay trong phiên trình bày.
+- [ ] **Đánh thức Cold-Start (Render Free + Neon):** mở trước `/health` và `/employee` khoảng 3 phút trước khi lên trình bày để container Render và compute Neon sẵn sàng phản hồi tức thời.
+- [ ] **Tách trình duyệt khi demo song song 2 vai trò:** mở cổng **Admin** (`/admin`) ở cửa sổ thường và cổng **Employee** (`/employee`) ở cửa sổ **Ẩn danh (Incognito)** để không ghi đè JWT token trong cùng trình duyệt.
+- [ ] **Quản lý biến môi trường bảo mật:** đảm bảo đủ `JWT_SECRET` và `MACHINE_LOCK_MASTER_KEY` (tối thiểu 32 byte); tuyệt đối không đổi `MACHINE_LOCK_MASTER_KEY` khi đang có máy ở trạng thái `Locked`.
+
+#### C. Đề xuất cải tiến nhỏ "ăn điểm" cho MVP
+- [ ] **Cải tiến 1:** Gắn chọn thiết bị (`AssetId`) ngay trên form gửi Ticket của nhân viên (tự chọn sẵn máy đang ngồi đăng nhập) và hiển thị lịch sử sự cố trong chi tiết tài sản.
+- [ ] **Cải tiến 2:** Chặn chuyển trạng thái nghỉ việc (`Inactive`) nếu nhân viên chưa hoàn trả thiết bị, kèm thông báo liệt kê mã tài sản đang giữ.
+- [ ] **Cải tiến 3:** Bổ sung thống kê trực quan trên Dashboard `/admin` (số ticket chờ xử lý, số máy đang khóa bảo mật, phân bố vòng đời tài sản) và nút **Xuất CSV danh mục tài sản**.

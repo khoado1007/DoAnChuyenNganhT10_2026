@@ -28,4 +28,5 @@ public sealed record AssetQuery(
 public sealed record AssetLookupResponse(Guid Id, string AssetCode, string Name, string Status);
 public sealed record AssetResponse(Guid Id, string AssetCode, string Name, AssetType Type,
     AssetStatus Status, string SerialNumber, string Manufacturer, string Model, string Location,
-    string Notes, DateTime CreatedAt, DateTime? UpdatedAt);
+    string Notes, DateTime CreatedAt, DateTime? UpdatedAt,
+    MachineLockState LockState = MachineLockState.Unlocked, DateTime? LockedAt = null, string? LockReason = null);

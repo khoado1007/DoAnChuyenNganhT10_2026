@@ -34,11 +34,14 @@ public sealed partial class ProfileOperationService(
 
     private static SimulationException Forbidden(string msg = "Bạn không có quyền hoặc phiên sử dụng máy này.") =>
         new(403, "DEVICE_ACCESS_DENIED", msg);
+    private static SimulationException DeviceLocked() =>
+        new(423, "DEVICE_LOCKED", "Máy đang bị khóa bởi Quản trị viên. Chỉ tài khoản quản trị mới được sử dụng.");
+    private static bool CanUseMachine(UserRole? role) => role is UserRole.Employee or UserRole.Admin or UserRole.Technician;
 
     private async Task<(DeviceSession session, LocalProfile profile, AppUser user, Asset asset)> ValidateSessionAsync(
         Guid assetId, Guid sessionId, CancellationToken ct)
     {
-        if (current.Role != UserRole.Employee || current.UserId is not Guid userId)
+        if (!CanUseMachine(current.Role) || current.UserId is not Guid userId)
             throw Forbidden();
 
         var session = await db.DeviceSessions.SingleOrDefaultAsync(
@@ -59,6 +62,9 @@ public sealed partial class ProfileOperationService(
 
         if (asset.Status is not (AssetStatus.Available or AssetStatus.Assigned))
             throw Forbidden("Thiết bị không khả dụng.");
+
+        if (asset.IsLocked && user.Role == UserRole.Employee)
+            throw DeviceLocked();
 
         var hasGrant = await db.DeviceAccessGrants.AnyAsync(
             g => g.AssetId == assetId && g.UserId == userId && g.RevokedAt == null, ct);
@@ -96,6 +102,7 @@ public sealed partial class ProfileOperationService(
     {
         var totals = await db.AppUsers.Where(u => u.Id == userId).Select(u => new
         {
+            u.Role,
             Limit = u.FileCountLimit,
             Used = db.LocalProfiles.Where(p => p.UserId == u.Id).Sum(p => p.UsedFiles),
             Reserved = (from op in db.ProfileOperations
@@ -103,6 +110,8 @@ public sealed partial class ProfileOperationService(
                         where p.UserId == u.Id && op.CompletedAt == null
                         select op.ReservedFiles).Sum()
         }).SingleAsync(ct);
+        if (totals.Role != UserRole.Employee)
+            return new(0, totals.Used, totals.Reserved, int.MaxValue, false, Exempt: true);
         return new(totals.Limit, totals.Used, totals.Reserved,
             Math.Max(0, totals.Limit - totals.Used - totals.Reserved), totals.Used > totals.Limit);
     }
@@ -249,6 +258,7 @@ public sealed partial class ProfileOperationService(
         return await (from p in db.LocalProfiles.AsNoTracking()
                       join u in db.AppUsers.AsNoTracking() on p.UserId equals u.Id
                       join a in db.Assets.AsNoTracking() on p.AssetId equals a.Id
+                      where u.Role == UserRole.Employee
                       orderby p.CreatedAt descending
                       select new ProfileSummaryResponse(
                           p.Id, u.Id, u.Username, u.FullName, a.Id, a.Name, a.AssetCode,
@@ -312,6 +322,10 @@ public sealed partial class ProfileOperationService(
         var user = await db.AppUsers.AsNoTracking().SingleOrDefaultAsync(u => u.Id == session.UserId, ct);
         if (user is null || user.Status != UserStatus.Active || user.SecurityVersion != session.SecurityVersion)
             return new AgentAuthorizeResponse(false, "USER_INVALID");
+
+        var asset = await db.Assets.AsNoTracking().SingleOrDefaultAsync(a => a.Id == session.AssetId, ct);
+        if (asset is null || (asset.IsLocked && user.Role == UserRole.Employee))
+            return new AgentAuthorizeResponse(false, "DEVICE_LOCKED");
 
         var hasGrant = await db.DeviceAccessGrants.AnyAsync(
             g => g.AssetId == session.AssetId && g.UserId == session.UserId && g.RevokedAt == null, ct);

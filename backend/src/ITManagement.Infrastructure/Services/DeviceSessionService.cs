@@ -18,6 +18,8 @@ public sealed class DeviceSessionService(AppDbContext db, ICurrentUserService cu
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
     private bool UseAgent => configuration.GetValue<bool>("Simulation:UseAgent");
     private static SimulationException Forbidden() => new(403, "DEVICE_ACCESS_DENIED", "Bạn không có phiên hoặc quyền sử dụng máy này.");
+    private static SimulationException DeviceLocked() => new(423, "DEVICE_LOCKED", "Máy đang bị khóa bởi Quản trị viên. Chỉ tài khoản quản trị mới được đăng nhập.");
+    private static bool CanUseMachine(UserRole? role) => role is UserRole.Employee or UserRole.Admin or UserRole.Technician;
     private void RequireAdmin()
     {
         if (current.Role != UserRole.Admin) throw Forbidden();
@@ -31,13 +33,13 @@ public sealed class DeviceSessionService(AppDbContext db, ICurrentUserService cu
         if (!UseAgent) return await db.Assets.AsNoTracking()
             .Where(a => (a.Type == AssetType.Desktop || a.Type == AssetType.Laptop || a.Type == AssetType.Server)
                 && (a.Status == AssetStatus.Available || a.Status == AssetStatus.Assigned))
-            .OrderBy(a => a.AssetCode).Select(a => new MachineResponse(a.Id, a.AssetCode, a.Name, "simulated")).ToListAsync(ct);
+            .OrderBy(a => a.AssetCode).Select(a => new MachineResponse(a.Id, a.AssetCode, a.Name, "simulated", a.LockState != MachineLockState.Unlocked)).ToListAsync(ct);
         return await (from asset in db.Assets.AsNoTracking()
                join agent in db.Agents.AsNoTracking() on asset.Id equals agent.AssetId
                where agent.RevokedAt == null && agent.DisabledAt == null
                    && (asset.Status == AssetStatus.Available || asset.Status == AssetStatus.Assigned)
                orderby asset.AssetCode
-               select new MachineResponse(asset.Id, asset.AssetCode, asset.Name, agent.Mode)).ToListAsync(ct);
+               select new MachineResponse(asset.Id, asset.AssetCode, asset.Name, agent.Mode, asset.LockState != MachineLockState.Unlocked)).ToListAsync(ct);
     }
 
     public async Task<IReadOnlyList<DeviceAccessResponse>> AccessAsync(Guid assetId, CancellationToken ct)
@@ -82,21 +84,23 @@ public sealed class DeviceSessionService(AppDbContext db, ICurrentUserService cu
 
     public async Task<DeviceSessionResponse> StartAsync(Guid assetId, CancellationToken ct)
     {
-        if (current.Role != UserRole.Employee || current.UserId is not Guid userId) throw Forbidden();
+        if (!CanUseMachine(current.Role) || current.UserId is not Guid userId) throw Forbidden();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         // Cùng lock order với grant/assignment: asset trước, user sau.
         var asset = await LockAsset(assetId, ct);
         var user = await db.AppUsers.FromSqlInterpolated($"SELECT * FROM app_users WHERE \"Id\" = {userId} FOR UPDATE").SingleOrDefaultAsync(ct);
-        if (user is null || user.Status != UserStatus.Active || user.Role != UserRole.Employee
+        if (user is null || user.Status != UserStatus.Active || !CanUseMachine(user.Role)
             || asset.Status is not (AssetStatus.Available or AssetStatus.Assigned)
             || (!UseAgent && asset.Type is not (AssetType.Desktop or AssetType.Laptop or AssetType.Server))
             || (UseAgent && !await db.DeviceAccessGrants.AnyAsync(x => x.AssetId == assetId && x.UserId == userId && x.RevokedAt == null, ct))) throw Forbidden();
+        if (asset.IsLocked && user.Role == UserRole.Employee) throw DeviceLocked();
         var existing = await db.DeviceSessions.SingleOrDefaultAsync(x => x.AssetId == assetId && x.EndedAt == null, ct);
         var backend = UseAgent ? "Agent" : "Server";
         if (existing is not null)
         {
             var owner = await db.AppUsers.AsNoTracking().SingleOrDefaultAsync(x => x.Id == existing.UserId, ct);
-            if (!existing.IsExpired(Now) && owner is { Status: UserStatus.Active, Role: UserRole.Employee }
+            if (!existing.IsExpired(Now) && owner is { Status: UserStatus.Active } && CanUseMachine(owner.Role)
+                && !(asset.IsLocked && owner.Role == UserRole.Employee)
                 && await db.LocalProfiles.AnyAsync(p => p.Id == existing.ProfileId && p.StorageBackend == backend, ct)
                 && owner.SecurityVersion == existing.SecurityVersion
                 && (!UseAgent || await db.DeviceAccessGrants.AnyAsync(x => x.AssetId == assetId && x.UserId == existing.UserId && x.RevokedAt == null, ct)))
@@ -121,10 +125,11 @@ public sealed class DeviceSessionService(AppDbContext db, ICurrentUserService cu
 
     public async Task UpdatePageAsync(Guid assetId, Guid sessionId, long sequence, bool leaving, CancellationToken ct)
     {
-        if (current.Role != UserRole.Employee || current.UserId is not Guid userId) throw Forbidden();
+        if (!CanUseMachine(current.Role) || current.UserId is not Guid userId) throw Forbidden();
         if (sequence <= 0) throw new SimulationException(400, "INVALID_SEQUENCE", "Số thứ tự sự kiện tab không hợp lệ.");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LockAsset(assetId, ct);
+        var asset = await LockAsset(assetId, ct);
+        if (asset.IsLocked && current.Role == UserRole.Employee) throw DeviceLocked();
         var session = await db.DeviceSessions.SingleOrDefaultAsync(s => s.Id == sessionId
             && s.AssetId == assetId && s.UserId == userId && s.EndedAt == null, ct);
         var now = Now;
@@ -141,7 +146,7 @@ public sealed class DeviceSessionService(AppDbContext db, ICurrentUserService cu
 
     public async Task EndAsync(Guid assetId, Guid sessionId, CancellationToken ct)
     {
-        if (current.Role != UserRole.Employee || current.UserId is not Guid userId) throw Forbidden();
+        if (!CanUseMachine(current.Role) || current.UserId is not Guid userId) throw Forbidden();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         // Tra cứu scoped trước để không tiết lộ sự tồn tại của máy khác.
         if (!await db.DeviceSessions.AnyAsync(x => x.Id == sessionId && x.AssetId == assetId && x.UserId == userId, ct)) throw Forbidden();
