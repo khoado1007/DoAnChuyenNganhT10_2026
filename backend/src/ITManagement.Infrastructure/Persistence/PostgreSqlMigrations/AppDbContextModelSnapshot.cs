@@ -715,6 +715,9 @@ namespace ITManagement.Infrastructure.Persistence.PostgreSqlMigrations
                     b.Property<Guid?>("AssignedToUserId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("AssetId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Category")
                         .IsRequired()
                         .HasColumnType("text");
@@ -767,6 +770,8 @@ namespace ITManagement.Infrastructure.Persistence.PostgreSqlMigrations
                     b.HasKey("Id");
 
                     b.HasIndex("AssignedToUserId");
+
+                    b.HasIndex("AssetId");
 
                     b.HasIndex("CreatedByUserId");
 
@@ -1283,11 +1288,18 @@ namespace ITManagement.Infrastructure.Persistence.PostgreSqlMigrations
                         .HasForeignKey("AssignedToUserId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("ITManagement.Domain.Entities.Asset.Asset", "Asset")
+                        .WithMany()
+                        .HasForeignKey("AssetId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("ITManagement.Domain.Entities.User.AppUser", "CreatedBy")
                         .WithMany("CreatedTickets")
                         .HasForeignKey("CreatedByUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("Asset");
 
                     b.Navigation("AssignedTo");
 

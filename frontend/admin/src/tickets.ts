@@ -13,6 +13,9 @@ export interface TicketListItem {
   assignedToName?: string | null;
   createdAt: string;
   updatedAt: string | null;
+  assetId?: string | null;
+  assetCode?: string | null;
+  assetName?: string | null;
 }
 
 export interface TicketComment {

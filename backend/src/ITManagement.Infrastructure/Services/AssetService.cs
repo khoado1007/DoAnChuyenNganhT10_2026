@@ -60,10 +60,18 @@ public sealed class AssetService(AppDbContext db) : IAssetService
         if (request.Status != asset.Status && (asset.Status == AssetStatus.Assigned || request.Status == AssetStatus.Assigned
             || await db.AssetAssignments.AnyAsync(a => a.AssetId == id && a.Status == AssignmentStatus.Active, ct)))
             throw new BusinessRuleException("Thay đổi cấp phát phải qua chức năng cấp/trả tài sản.");
+        var now = DateTime.UtcNow;
         asset.Name = request.Name.Trim(); asset.Type = request.Type; asset.Status = request.Status;
         asset.SerialNumber = request.SerialNumber?.Trim() ?? ""; asset.Manufacturer = request.Manufacturer?.Trim() ?? "";
         asset.Model = request.Model?.Trim() ?? ""; asset.Location = request.Location?.Trim() ?? ""; asset.Notes = request.Notes?.Trim() ?? "";
-        asset.UpdatedAt = DateTime.UtcNow;
+        asset.UpdatedAt = now;
+        if (request.Status is not (AssetStatus.Available or AssetStatus.Assigned)
+            || request.Type is not (AssetType.Desktop or AssetType.Laptop or AssetType.Server))
+        {
+            await db.DeviceSessions
+                .Where(s => s.AssetId == id && s.EndedAt == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.EndedAt, now), ct);
+        }
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return Response(asset);

@@ -31,5 +31,10 @@ public class TicketConfiguration : IEntityTypeConfiguration<Ticket>
                .WithMany(u => u.AssignedTickets)
                .HasForeignKey(t => t.AssignedToUserId)
                .OnDelete(DeleteBehavior.SetNull);
+
+        builder.HasOne(t => t.Asset)
+               .WithMany()
+               .HasForeignKey(t => t.AssetId)
+               .OnDelete(DeleteBehavior.SetNull);
     }
 }

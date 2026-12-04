@@ -23,4 +23,7 @@ public interface ITicketService
 
     /// <summary>Thêm bình luận vào ticket đang được phép xem.</summary>
     Task<TicketCommentResponse> AddCommentAsync(Guid id, AddTicketCommentRequest request, CancellationToken ct);
+
+    /// <summary>Mở lại ticket từ Resolved về InProgress.</summary>
+    Task<TicketDetailResponse> ReopenAsync(Guid id, ReopenTicketRequest request, CancellationToken ct);
 }

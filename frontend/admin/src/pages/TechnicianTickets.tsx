@@ -102,6 +102,24 @@ export default function TechnicianTickets() {
     finally { setActionBusy(false); }
   }
 
+  async function submitReopen() {
+    if (!detail) return;
+    setActionBusy(true); setDetailError('');
+    try {
+      const updated = await api<TicketDetail>(`/tickets/${detail.id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          status: 'InProgress',
+          note: note.trim() || 'Kỹ thuật viên mở lại để xử lý bổ sung',
+        }),
+      });
+      setNotice('Đã mở lại ticket sang Đang xử lý.');
+      setDetail(updated); setNote('');
+      setRevision(value => value + 1);
+    } catch (cause) { setDetailError((cause as Error).message); }
+    finally { setActionBusy(false); }
+  }
+
   async function submitComment() {
     if (!detail || !comment.trim()) return;
     setActionBusy(true); setDetailError('');
@@ -122,6 +140,7 @@ export default function TechnicianTickets() {
       title: 'Tiêu đề', dataIndex: 'title', ellipsis: true,
       render: (value, row) => <button className="table-link" onClick={() => void openDetail(row.id)}>{value}</button>,
     },
+    {title: 'Thiết bị', key: 'asset', width: 130, render: (_, row) => row.assetCode ? <Tag>{row.assetCode}</Tag> : <Text type="secondary">—</Text>},
     {title: 'Danh mục', dataIndex: 'category', width: 110, render: value => categoryLabel(value)},
     {title: 'Ưu tiên', dataIndex: 'priority', width: 100, render: value => <Tag color={priorityColor(value)}>{priorityLabel(value)}</Tag>},
     {title: 'Trạng thái', dataIndex: 'status', width: 120, render: value => <Tag color={statusColor(value)}>{statusLabel(value)}</Tag>},
@@ -195,6 +214,7 @@ export default function TechnicianTickets() {
           {key: 'createdAt', label: 'Ngày tạo', children: formatTicketTime(detail.createdAt)},
           {key: 'updatedAt', label: 'Cập nhật', children: formatTicketTime(detail.updatedAt ?? detail.createdAt)},
           {key: 'assignee', label: 'Người xử lý', children: detail.assignedToName ?? 'Chưa phân công'},
+          {key: 'asset', label: 'Thiết bị liên quan', children: detail.assetCode ? `${detail.assetCode} · ${detail.assetName ?? ''}` : 'Không gắn thiết bị'},
           {key: 'resolvedAt', label: 'Hoàn tất lúc', children: detail.resolvedAt ? formatTicketTime(detail.resolvedAt) : '—'},
         ]} />
 
@@ -235,9 +255,14 @@ export default function TechnicianTickets() {
             onChange={event => setResolution(event.target.value)} placeholder="Mô tả kết quả xử lý (bắt buộc khi hoàn tất)" style={{marginBottom: 8}} />}
           <Input aria-label="Ghi chú chuyển trạng thái" maxLength={500} value={note}
             onChange={event => setNote(event.target.value)} placeholder="Ghi chú cho lần chuyển trạng thái (không bắt buộc)" style={{marginBottom: 8}} />
-          <Popconfirm title={`Chuyển sang ${statusLabel(next.status)}?`} okText="Xác nhận" cancelText="Hủy" onConfirm={() => void submitStatus()}>
-            <Button type="primary" loading={actionBusy}>{next.label}</Button>
-          </Popconfirm>
+          <Space wrap>
+            <Popconfirm title={`Chuyển sang ${statusLabel(next.status)}?`} okText="Xác nhận" cancelText="Hủy" onConfirm={() => void submitStatus()}>
+              <Button type="primary" loading={actionBusy}>{next.label}</Button>
+            </Popconfirm>
+            {detail.status === 'Resolved' && <Popconfirm title="Mở lại ticket về trạng thái Đang xử lý?" okText="Mở lại" cancelText="Hủy" onConfirm={() => void submitReopen()}>
+              <Button loading={actionBusy}>Mở lại xử lý</Button>
+            </Popconfirm>}
+          </Space>
         </div>}
       </>}
     </Modal>

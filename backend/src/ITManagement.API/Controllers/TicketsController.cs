@@ -51,4 +51,10 @@ public sealed class TicketsController(ITicketService tickets) : ControllerBase
     public async Task<ActionResult<ApiResponse<TicketCommentResponse>>> AddComment(
         Guid id, AddTicketCommentRequest request, CancellationToken ct)
         => Ok(ApiResponse<TicketCommentResponse>.Ok(await tickets.AddCommentAsync(id, request, ct)));
+
+    /// <summary>Mở lại ticket đang ở trạng thái Đã xử lý khi sự cố chưa dứt điểm.</summary>
+    [HttpPost("{id:guid}/reopen")]
+    public async Task<ActionResult<ApiResponse<TicketDetailResponse>>> Reopen(
+        Guid id, [FromBody] ReopenTicketRequest? request, CancellationToken ct)
+        => Ok(ApiResponse<TicketDetailResponse>.Ok(await tickets.ReopenAsync(id, request ?? new(), ct)));
 }

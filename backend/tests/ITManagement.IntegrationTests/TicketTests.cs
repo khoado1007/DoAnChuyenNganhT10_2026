@@ -60,6 +60,56 @@ public sealed class TicketTests(ServerApiFactory factory) : IClassFixture<Server
             priority
         });
 
+    [Fact]
+    public async Task Ticket_can_be_linked_to_asset_and_filtered_by_asset()
+    {
+        using var admin = await Admin();
+        var (employee, _, _) = await CreateUser(admin, UserRole.Employee, "assetTicket");
+        using var employeeClient = employee;
+
+        var code = "AST-" + Guid.NewGuid().ToString("N")[..8];
+        var asset = await Data(await admin.PostAsJsonAsync("/api/assets", new
+        {
+            assetCode = code,
+            name = "Máy nhân viên liên kết ticket",
+            type = "Desktop"
+        }));
+        var assetId = asset.GetProperty("id").GetGuid();
+
+        var invalid = await employeeClient.PostAsJsonAsync("/api/tickets", new
+        {
+            title = "Lỗi máy trạm",
+            description = "Sự cố cần kiểm tra trên thiết bị không tồn tại.",
+            category = "Hardware",
+            priority = "High",
+            assetId = Guid.NewGuid()
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+
+        var created = await Data(await employeeClient.PostAsJsonAsync("/api/tickets", new
+        {
+            title = "Máy trạm mất mạng",
+            description = "Thiết bị mất kết nối mạng trong ca làm việc.",
+            category = "Network",
+            priority = "High",
+            assetId
+        }));
+        var ticketId = created.GetProperty("id").GetGuid();
+        Assert.Equal(assetId, created.GetProperty("assetId").GetGuid());
+        Assert.Equal(code, created.GetProperty("assetCode").GetString());
+        Assert.Equal("Máy nhân viên liên kết ticket", created.GetProperty("assetName").GetString());
+
+        var filtered = await Data(await admin.GetAsync($"/api/tickets?assetId={assetId}&pageSize=20"));
+        Assert.Contains(filtered.GetProperty("items").EnumerateArray(),
+            row => row.GetProperty("id").GetGuid() == ticketId);
+        Assert.All(filtered.GetProperty("items").EnumerateArray(),
+            row => Assert.Equal(assetId, row.GetProperty("assetId").GetGuid()));
+
+        var detail = await Data(await admin.GetAsync($"/api/tickets/{ticketId}"));
+        Assert.Equal(assetId, detail.GetProperty("assetId").GetGuid());
+        Assert.Equal(code, detail.GetProperty("assetCode").GetString());
+    }
+
     private async Task<JsonElement> CreateTicketOrFail(HttpClient client, string title, string token,
         string category = "Hardware", string priority = "Medium")
         => await Data(await CreateTicket(client, title, token, category, priority));

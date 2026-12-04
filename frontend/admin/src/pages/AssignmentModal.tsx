@@ -5,11 +5,13 @@ import type { AssetResponse } from '../types/asset';
 import type { AssignmentResponse } from '../types/assignment';
 import type { UserResponse } from '../types/auth';
 import type { PagedResult } from '../types/api';
+import { priorityColor, priorityLabel, statusColor, statusLabel, formatTicketTime, type TicketListItem } from '../tickets';
 
 /** Quản lý lịch sử và thao tác cấp phát, trả hoặc thu hồi một tài sản. */
 export default function AssignmentModal({ asset, onClose, onChanged }: { asset: AssetResponse; onClose: () => void; onChanged: () => void }) {
   const [currentAsset, setCurrentAsset] = useState(asset);
   const [rows, setRows] = useState<AssignmentResponse[]>([]);
+  const [assetTickets, setAssetTickets] = useState<TicketListItem[]>([]);
   const [users, setUsers] = useState<UserResponse[]>([]);
   const [search, setSearch] = useState('');
   const [revision, setRevision] = useState(0);
@@ -23,8 +25,12 @@ export default function AssignmentModal({ asset, onClose, onChanged }: { asset: 
   useEffect(() => {
     // Tải lịch sử cấp phát và trạng thái mới nhất của tài sản cùng lúc.
     const abort = new AbortController(); setLoading(true); setError('');
-    Promise.all([api<AssignmentResponse[]>(`/assets/${asset.id}/assignments`, { signal: abort.signal }), api<AssetResponse>(`/assets/${asset.id}`, { signal: abort.signal })])
-      .then(([data, detail]) => { if (!abort.signal.aborted) { setRows(data); setCurrentAsset(detail); } })
+    Promise.all([
+      api<AssignmentResponse[]>(`/assets/${asset.id}/assignments`, { signal: abort.signal }),
+      api<AssetResponse>(`/assets/${asset.id}`, { signal: abort.signal }),
+      api<PagedResult<TicketListItem>>(`/tickets?assetId=${encodeURIComponent(asset.id)}&pageSize=10`, { signal: abort.signal }).catch(() => ({ items: [] as TicketListItem[] })),
+    ])
+      .then(([data, detail, ticketData]) => { if (!abort.signal.aborted) { setRows(data); setCurrentAsset(detail); setAssetTickets(ticketData.items); } })
       .catch(e => { if (!abort.signal.aborted) setError(e.message); })
       .finally(() => { if (!abort.signal.aborted) setLoading(false); });
     return () => abort.abort();
@@ -73,6 +79,15 @@ export default function AssignmentModal({ asset, onClose, onChanged }: { asset: 
           </Form.Item>
           <Button htmlType="submit" type="primary" loading={saving} disabled={userLoading}>Xác nhận cấp phát</Button>
         </Form> : <Alert type="info" message="Chỉ tài sản sẵn sàng mới có thể cấp phát." />}
+      <h4 style={{ marginTop: 20, marginBottom: 8 }}>Yêu cầu hỗ trợ gắn với thiết bị này ({assetTickets.length})</h4>
+      <Table<TicketListItem> rowKey="id" dataSource={assetTickets} size="small" scroll={{ x: 640 }} pagination={{ pageSize: 5 }} locale={{ emptyText: 'Chưa có yêu cầu hỗ trợ nào gắn với thiết bị này' }} columns={[
+        { title: 'Mã ticket', dataIndex: 'ticketNumber' },
+        { title: 'Tiêu đề', dataIndex: 'title', ellipsis: true },
+        { title: 'Người báo', dataIndex: 'createdByName' },
+        { title: 'Ưu tiên', dataIndex: 'priority', render: v => <Tag color={priorityColor(v)}>{priorityLabel(v)}</Tag> },
+        { title: 'Trạng thái', dataIndex: 'status', render: v => <Tag color={statusColor(v)}>{statusLabel(v)}</Tag> },
+        { title: 'Ngày gửi', dataIndex: 'createdAt', render: v => formatTicketTime(v) },
+      ]} />
     </>}
   </Modal>;
 }

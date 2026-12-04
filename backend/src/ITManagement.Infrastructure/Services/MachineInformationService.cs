@@ -43,7 +43,8 @@ public sealed class MachineInformationService(AppDbContext db, IProfileOperation
     public async Task<MachineInformationResponse> UpdateAsync(Guid assetId, UpdateMachineSpecificationRequest request, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await LockAssetAsync(assetId, ct);
+        var asset = await LockAssetAsync(assetId, ct);
+        EnsureSimulatable(asset);
         var spec = await db.MachineSpecifications.SingleOrDefaultAsync(x => x.AssetId == assetId, ct);
         CheckRevision(spec, request.Revision, allowNew: true);
         var existingIds = ReadSoftware(assetId, spec).Select(item => item.Id!.Value).ToHashSet();
@@ -105,6 +106,7 @@ public sealed class MachineInformationService(AppDbContext db, IProfileOperation
         var assets = new List<Asset>();
         // All mutation paths serialize on the asset row; ordering prevents cross-machine deadlocks.
         foreach (var assetId in request.AssetIds.Order()) assets.Add(await LockAssetAsync(assetId, ct));
+        foreach (var asset in assets) EnsureSimulatable(asset);
         var results = new List<BulkMachineSoftwareResult>();
         foreach (var asset in assets)
         {
@@ -132,6 +134,12 @@ public sealed class MachineInformationService(AppDbContext db, IProfileOperation
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return new BulkMachineSoftwareResponse(results, results.Sum(item => item.Added), results.Sum(item => item.Skipped));
+    }
+
+    private static void EnsureSimulatable(Asset asset)
+    {
+        if (asset.Type is not (AssetType.Desktop or AssetType.Laptop or AssetType.Server))
+            throw new BusinessRuleException("Chỉ hỗ trợ cấu hình mô phỏng và phần mềm cho máy tính bàn, laptop hoặc máy chủ.");
     }
 
     private async Task<Asset> LockAssetAsync(Guid assetId, CancellationToken ct)

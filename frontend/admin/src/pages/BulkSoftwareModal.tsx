@@ -25,7 +25,7 @@ export default function BulkSoftwareModal({ onClose }: { onClose: () => void }) 
     const controller = new AbortController();
     setLoading(true); setLoadError('');
     api<AssetResponse[]>('/assets', { signal: controller.signal })
-      .then(value => { if (!controller.signal.aborted) setAssets(value); })
+      .then(value => { if (!controller.signal.aborted) setAssets(value.filter(item => ['Desktop', 'Laptop', 'Server'].includes(item.type))); })
       .catch(cause => { if (!controller.signal.aborted) setLoadError(cause instanceof Error ? cause.message : 'Không tải được danh sách máy.'); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();

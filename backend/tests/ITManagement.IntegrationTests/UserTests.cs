@@ -106,6 +106,79 @@ public class UserTests(ApiFactory factory) : IClassFixture<ApiFactory>
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync($"/api/users/{employee.GetProperty("id").GetGuid()}", Edit(name, "Admin"))).StatusCode);
     }
 
+    [Fact]
+    public async Task Employee_cannot_become_inactive_while_holding_an_active_asset()
+    {
+        using var admin = await Login();
+        var name = "u" + Guid.NewGuid().ToString("N");
+        var employee = await Data(await admin.PostAsJsonAsync("/api/users", NewUser(name)));
+        var employeeId = employee.GetProperty("id").GetGuid();
+
+        var code = "AST-" + Guid.NewGuid().ToString("N")[..8];
+        var asset = await Data(await admin.PostAsJsonAsync("/api/assets", new
+        {
+            assetCode = code,
+            name = "Máy nhân viên kiểm thử",
+            type = "Desktop"
+        }));
+        var assetId = asset.GetProperty("id").GetGuid();
+
+        var assigned = await Data(await admin.PostAsJsonAsync($"/api/assets/{assetId}/assign",
+            new { userId = employeeId, notes = "Kiểm thử offboarding" }));
+        var assignmentId = assigned.GetProperty("id").GetGuid();
+
+        var blocked = await admin.PutAsJsonAsync($"/api/users/{employeeId}",
+            Edit(name, status: "Inactive"));
+        Assert.Equal(HttpStatusCode.BadRequest, blocked.StatusCode);
+        var blockedText = await blocked.Content.ReadAsStringAsync();
+        Assert.Contains(code, blockedText);
+
+        await Data(await admin.PostAsJsonAsync($"/api/assets/{assetId}/return",
+            new { assignmentId, notes = "Đã hoàn trả" }));
+
+        await Data(await admin.PutAsJsonAsync($"/api/users/{employeeId}",
+            Edit(name, status: "Inactive")));
+        var updated = await Data(await admin.GetAsync($"/api/users?search={name}&page=1&pageSize=10"));
+        Assert.Equal("Inactive", updated.GetProperty("items")[0].GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Technician_cannot_become_inactive_or_change_role_with_active_ticket()
+    {
+        using var admin = await Login();
+        var technicianName = "tech" + Guid.NewGuid().ToString("N");
+        var technician = await Data(await admin.PostAsJsonAsync("/api/users", NewUser(technicianName, "Technician")));
+        var technicianId = technician.GetProperty("id").GetGuid();
+
+        var employeeName = "emp" + Guid.NewGuid().ToString("N");
+        var employee = await Data(await admin.PostAsJsonAsync("/api/users", NewUser(employeeName)));
+        using var employeeClient = await Login(employeeName, "Test@12345");
+        var ticket = await Data(await employeeClient.PostAsJsonAsync("/api/tickets", new
+        {
+            title = "Máy trạm không khởi động",
+            description = "Cần kỹ thuật viên kiểm tra máy trạm tại văn phòng.",
+            category = "Hardware",
+            priority = "High"
+        }));
+        var ticketId = ticket.GetProperty("id").GetGuid();
+
+        await Data(await admin.PatchAsJsonAsync($"/api/tickets/{ticketId}/assign",
+            new { assignedToUserId = technicianId, note = "Kiểm thử offboarding" }));
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync($"/api/users/{technicianId}",
+            Edit(technicianName, role: "Technician", status: "Inactive"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync($"/api/users/{technicianId}",
+            Edit(technicianName, role: "Employee", status: "Active"))).StatusCode);
+
+        await Data(await admin.PatchAsJsonAsync($"/api/tickets/{ticketId}/assign",
+            new { assignedToUserId = (Guid?)null, note = "Chuyển giao trước offboarding" }));
+
+        await Data(await admin.PutAsJsonAsync($"/api/users/{technicianId}",
+            Edit(technicianName, role: "Technician", status: "Inactive")));
+        var updated = await Data(await admin.GetAsync($"/api/users?search={technicianName}&page=1&pageSize=10"));
+        Assert.Equal("Inactive", updated.GetProperty("items")[0].GetProperty("status").GetString());
+    }
+
     /// <summary>Kiểm thử từ chối dữ liệu không hợp lệ và thao tác quản lý từ người dùng ẩn danh.</summary>
     [Fact]
     public async Task Invalid_input_and_anonymous_management_are_rejected()

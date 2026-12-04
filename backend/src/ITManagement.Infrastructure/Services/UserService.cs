@@ -99,9 +99,30 @@ public sealed class UserService(AppDbContext db, UserManager<IdentityUser> ident
             ?? throw new NotFoundException("User", id);
         if (user.Role == UserRole.Admin)
             throw new BusinessRuleException("Không chỉnh sửa tài khoản quản trị bootstrap trong chức năng này.");
+        if (request.Status == UserStatus.Inactive || (user.Role == UserRole.Employee && request.Role != UserRole.Employee))
+        {
+            var heldCodes = await (from a in db.AssetAssignments.AsNoTracking()
+                                   join asset in db.Assets.AsNoTracking() on a.AssetId equals asset.Id
+                                   where a.UserId == user.Id && a.Status == AssignmentStatus.Active
+                                   orderby asset.AssetCode
+                                   select asset.AssetCode).ToListAsync(ct);
+            if (heldCodes.Count > 0)
+                throw new BusinessRuleException($"Nhân viên đang giữ thiết bị ({string.Join(", ", heldCodes)}). Vui lòng hoàn trả hoặc thu hồi tài sản trước.");
+        }
+        if (user.Role == UserRole.Technician && (request.Status != UserStatus.Active || request.Role != UserRole.Technician))
+        {
+            var activeTickets = await db.Tickets.AsNoTracking()
+                .Where(t => t.AssignedToUserId == user.Id && (t.Status == TicketStatus.Open || t.Status == TicketStatus.InProgress))
+                .OrderBy(t => t.TicketNumber)
+                .Select(t => t.TicketNumber)
+                .ToListAsync(ct);
+            if (activeTickets.Count > 0)
+                throw new BusinessRuleException($"Kỹ thuật viên đang phụ trách ticket chưa hoàn tất ({string.Join(", ", activeTickets)}). Vui lòng chuyển giao hoặc gỡ phân công trước.");
+        }
         var identity = await identities.FindByIdAsync(user.IdentityUserId) ?? throw new NotFoundException("Identity", id);
         try
         {
+            var now = DateTime.UtcNow;
             var email = request.Email.Trim().ToLowerInvariant();
             if (identity.Email != email) EnsureSuccess(await identities.SetEmailAsync(identity, email));
             if (user.Role != request.Role)
@@ -109,13 +130,22 @@ public sealed class UserService(AppDbContext db, UserManager<IdentityUser> ident
                 EnsureSuccess(await identities.RemoveFromRolesAsync(identity, await identities.GetRolesAsync(identity)));
                 EnsureSuccess(await identities.AddToRoleAsync(identity, request.Role.ToString()));
             }
-            if (user.Status != request.Status || user.Role != request.Role) user.SecurityVersion++;
+            if (user.Status != request.Status || user.Role != request.Role)
+            {
+                user.SecurityVersion++;
+                if (request.Status != UserStatus.Active)
+                {
+                    await db.DeviceSessions
+                        .Where(s => s.UserId == user.Id && s.EndedAt == null)
+                        .ExecuteUpdateAsync(s => s.SetProperty(x => x.EndedAt, now), ct);
+                }
+            }
             user.Email = email;
             user.FullName = request.FullName.Trim();
             user.Department = request.Department?.Trim() ?? "";
             user.Role = request.Role;
             user.SetAccountStatus(request.Status);
-            user.UpdatedAt = DateTime.UtcNow;
+            user.UpdatedAt = now;
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
             return UserResponse.From(user);

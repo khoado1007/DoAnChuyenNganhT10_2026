@@ -41,6 +41,8 @@ public sealed class TicketService(AppDbContext db, ICurrentUserService current, 
             q = q.Where(t => t.Category == query.Category.Value);
         if (query.Priority.HasValue)
             q = q.Where(t => t.Priority == query.Priority.Value);
+        if (query.AssetId.HasValue)
+            q = q.Where(t => t.AssetId == query.AssetId.Value);
 
         var total = await q.CountAsync(ct);
         var rows = await q
@@ -59,13 +61,17 @@ public sealed class TicketService(AppDbContext db, ICurrentUserService current, 
                 CreatedByName = t.CreatedBy.FullName,
                 AssignedToName = t.AssignedTo != null ? t.AssignedTo.FullName : null,
                 t.CreatedAt,
-                t.UpdatedAt
+                t.UpdatedAt,
+                t.AssetId,
+                AssetCode = t.Asset != null ? t.Asset.AssetCode : null,
+                AssetName = t.Asset != null ? t.Asset.Name : null
             })
             .ToListAsync(ct);
 
         var items = rows.Select(t => new TicketListItemResponse(
             t.Id, t.TicketNumber, t.Title, t.Category, t.Priority, t.Status,
-            t.CreatedByName, t.AssignedToName, Utc(t.CreatedAt), Utc(t.UpdatedAt))).ToList();
+            t.CreatedByName, t.AssignedToName, Utc(t.CreatedAt), Utc(t.UpdatedAt),
+            t.AssetId, t.AssetCode, t.AssetName)).ToList();
 
         return PagedResult<TicketListItemResponse>.Create(items, page, pageSize, total);
     }
@@ -88,6 +94,8 @@ public sealed class TicketService(AppDbContext db, ICurrentUserService current, 
             throw Invalid("TICKET_INVALID_CONTENT", "Tiêu đề tối thiểu 5 ký tự và mô tả tối thiểu 10 ký tự.");
         if (!Enum.IsDefined(request.Category) || !Enum.IsDefined(request.Priority))
             throw Invalid("TICKET_INVALID_CATEGORY", "Danh mục hoặc mức ưu tiên không hợp lệ.");
+        if (request.AssetId is Guid assetId && !await db.Assets.AsNoTracking().AnyAsync(a => a.Id == assetId, ct))
+            throw Invalid("TICKET_INVALID_ASSET", "Thiết bị liên quan không tồn tại.");
 
         // Sequence cấp số nguyên tử; năm chỉ là tiền tố hiển thị, không reset bộ đếm.
         var sequence = (await db.Database
@@ -102,6 +110,7 @@ public sealed class TicketService(AppDbContext db, ICurrentUserService current, 
             Priority = request.Priority,
             Status = TicketStatus.Open,
             CreatedByUserId = userId,
+            AssetId = request.AssetId,
             CreatedAt = Now
         };
         db.Tickets.Add(ticket);
@@ -127,8 +136,9 @@ public sealed class TicketService(AppDbContext db, ICurrentUserService current, 
         if (role == UserRole.Technician && ticket.AssignedToUserId != userId)
             throw Forbidden("Chỉ kỹ thuật viên được phân công mới có quyền cập nhật ticket này.");
 
+        var isReopen = ticket.Status == TicketStatus.Resolved && request.Status == TicketStatus.InProgress;
         var next = NextStatus(ticket.Status);
-        if (next != request.Status)
+        if (next != request.Status && !isReopen)
             throw Invalid("TICKET_STATUS_TRANSITION",
                 $"Không thể chuyển từ {StatusLabel(ticket.Status)} sang {StatusLabel(request.Status)}.");
 
@@ -155,6 +165,10 @@ public sealed class TicketService(AppDbContext db, ICurrentUserService current, 
         {
             ticket.Resolution = resolution;
             ticket.ResolvedAt = Now;
+        }
+        else if (isReopen)
+        {
+            ticket.ResolvedAt = null;
         }
 
         await db.SaveChangesAsync(ct);
@@ -266,11 +280,47 @@ public sealed class TicketService(AppDbContext db, ICurrentUserService current, 
         _ => null
     };
 
+    public async Task<TicketDetailResponse> ReopenAsync(Guid id, ReopenTicketRequest request, CancellationToken ct)
+    {
+        var (userId, role) = RequireUser();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var ticket = await db.Tickets
+            .FromSqlInterpolated($"SELECT * FROM tickets WHERE \"Id\" = {id} FOR UPDATE")
+            .SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException("Ticket", id);
+
+        if (!CanView(ticket, userId, role))
+            throw new NotFoundException("Ticket", id);
+        if (ticket.Status != TicketStatus.Resolved)
+            throw Invalid("TICKET_REOPEN_INVALID", "Chỉ có thể yêu cầu xử lý lại khi ticket đang ở trạng thái Đã xử lý.");
+
+        var note = string.IsNullOrWhiteSpace(request.Note) ? "Yêu cầu xử lý lại do sự cố chưa dứt điểm." : request.Note.Trim();
+        db.TicketHistories.Add(new TicketHistory
+        {
+            TicketId = ticket.Id,
+            FromStatus = TicketStatus.Resolved,
+            ToStatus = TicketStatus.InProgress,
+            ChangedByUsername = Actor,
+            Note = note,
+            ChangedAt = Now,
+            CreatedAt = Now
+        });
+
+        ticket.Status = TicketStatus.InProgress;
+        ticket.ResolvedAt = null;
+        ticket.UpdatedAt = Now;
+        ticket.UpdatedBy = Actor;
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return await BuildDetailAsync(id, userId, role, ct);
+    }
+
     private async Task<TicketDetailResponse> BuildDetailAsync(Guid id, Guid userId, UserRole role, CancellationToken ct)
     {
         var ticket = await db.Tickets.AsNoTracking()
             .Include(t => t.CreatedBy)
             .Include(t => t.AssignedTo)
+            .Include(t => t.Asset)
             .SingleOrDefaultAsync(t => t.Id == id, ct)
             ?? throw new NotFoundException("Ticket", id);
         if (!CanView(ticket, userId, role))
@@ -306,7 +356,10 @@ public sealed class TicketService(AppDbContext db, ICurrentUserService current, 
             comments.Select(c => new TicketCommentResponse(c.Id, c.AuthorUsername, c.Content,
                 c.IsInternal, Utc(c.CreatedAt))).ToList(),
             history.Select(h => new TicketHistoryResponse(h.FromStatus, h.ToStatus,
-                h.ChangedByUsername, h.Note, Utc(h.ChangedAt))).ToList());
+                h.ChangedByUsername, h.Note, Utc(h.ChangedAt))).ToList(),
+            ticket.AssetId,
+            ticket.Asset?.AssetCode,
+            ticket.Asset?.Name);
     }
 
     private (Guid UserId, UserRole Role) RequireUser()

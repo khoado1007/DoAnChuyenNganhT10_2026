@@ -23,6 +23,10 @@ public class Ticket : BaseEntity
     public Guid? AssignedToUserId { get; set; }
     public User.AppUser? AssignedTo { get; set; }
 
+    // Thiết bị liên quan (tùy chọn)
+    public Guid? AssetId { get; set; }
+    public Asset.Asset? Asset { get; set; }
+
     public DateTime? ResolvedAt { get; set; }
     public string? Resolution { get; set; }
 
