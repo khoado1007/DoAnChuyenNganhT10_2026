@@ -22,12 +22,6 @@
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.23.0" />
   </ItemGroup>
 
-  <ItemGroup>
-    <!-- Giữ các bộ migration cũ để đối chiếu lịch sử; PostgreSQL hiện hành dùng Persistence\PostgreSqlMigrations. -->
-    <Compile Remove="Persistence\Migrations\**\*.cs" />
-    <Compile Remove="Persistence\SqlServerMigrations\**\*.cs" />
-  </ItemGroup>
-
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>

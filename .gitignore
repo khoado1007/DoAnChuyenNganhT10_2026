@@ -63,3 +63,4 @@ agent/state/
 /backend/tests/
 .neon
 node_modules/
+REPORT/
