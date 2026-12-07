@@ -1,43 +1,28 @@
 using ITManagement.Infrastructure.Persistence;
-using ITManagement.Infrastructure.Persistence.Seed;
-using Microsoft.EntityFrameworkCore;
 
 namespace ITManagement.API.Extensions;
 
+/// <summary>
+/// Các phương thức mở rộng cho pipeline khởi động <see cref="WebApplication"/>.
+/// </summary>
 public static class ApplicationExtensions
 {
     /// <summary>
-    /// Tự động migrate DB và seed dữ liệu khởi tạo khi ứng dụng khởi động.
+    /// Ủy quyền cho <see cref="DatabaseInitializer"/> chạy PostgreSQL migration và seed dữ liệu khởi tạo.
+    /// Chỉ được gọi khi <c>Database:InitializeOnStartup = true</c>.
     /// </summary>
     public static async Task SeedDatabaseAsync(this WebApplication app)
     {
-        using var scope = app.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
-
+        var logger = app.Services.GetRequiredService<ILogger<Program>>();
         try
         {
-            logger.LogInformation("Đang migrate database...");
-            var directConn = PostgresConnectionString.Resolve(app.Configuration, preferDirect: true);
-            if (!string.Equals(directConn, db.Database.GetConnectionString(), StringComparison.Ordinal))
-            {
-                await using var migrationDb = new AppDbContext(
-                    new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(directConn).Options);
-                await migrationDb.Database.MigrateAsync();
-            }
-            else
-            {
-                await db.Database.MigrateAsync();
-            }
-
-            logger.LogInformation("Đang seed dữ liệu khởi tạo...");
-            await DatabaseSeeder.SeedAsync(scope.ServiceProvider);
-
-            logger.LogInformation("Database sẵn sàng.");
+            logger.LogInformation("Đang khởi tạo (migrate & seed) cơ sở dữ liệu PostgreSQL...");
+            await DatabaseInitializer.InitializeAsync(app.Services);
+            logger.LogInformation("Cơ sở dữ liệu sẵn sàng.");
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Lỗi khi khởi tạo database.");
+            logger.LogError(ex, "Lỗi khi khởi tạo cơ sở dữ liệu.");
             throw;
         }
     }

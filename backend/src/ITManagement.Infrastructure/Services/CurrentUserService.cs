@@ -1,37 +1,37 @@
+using System.Security.Claims;
 using ITManagement.Application.Common.Interfaces;
 using ITManagement.Domain.Enums;
 using Microsoft.AspNetCore.Http;
-using System.Security.Claims;
 
 namespace ITManagement.Infrastructure.Services;
 
-public class CurrentUserService : ICurrentUserService
+/// <summary>
+/// Đọc định danh, tên đăng nhập và vai trò của người dùng hiện tại từ <see cref="HttpContext"/> (JWT claims).
+/// </summary>
+public sealed class CurrentUserService(IHttpContextAccessor httpContextAccessor) : ICurrentUserService
 {
-    private readonly IHttpContextAccessor _httpContextAccessor;
+    private ClaimsPrincipal? User => httpContextAccessor.HttpContext?.User;
 
-    /// <summary>Khởi tạo dịch vụ đọc người dùng từ ngữ cảnh HTTP hiện tại.</summary>
-    public CurrentUserService(IHttpContextAccessor httpContextAccessor)
-    {
-        _httpContextAccessor = httpContextAccessor;
-    }
-
-    private ClaimsPrincipal? User => _httpContextAccessor.HttpContext?.User;
-
+    /// <inheritdoc />
     public bool IsAuthenticated => User?.Identity?.IsAuthenticated ?? false;
 
+    /// <inheritdoc />
     public Guid? UserId
     {
         get
         {
             var sub = User?.FindFirstValue(ClaimTypes.NameIdentifier)
-                   ?? User?.FindFirstValue("sub");
+                      ?? User?.FindFirstValue("sub");
             return Guid.TryParse(sub, out var id) ? id : null;
         }
     }
 
-    public string? Username => User?.FindFirstValue(ClaimTypes.Name)
-                            ?? User?.FindFirstValue("unique_name");
+    /// <inheritdoc />
+    public string? Username =>
+        User?.FindFirstValue(ClaimTypes.Name)
+        ?? User?.FindFirstValue("unique_name");
 
+    /// <inheritdoc />
     public UserRole? Role
     {
         get

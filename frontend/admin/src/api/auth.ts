@@ -1,58 +1,50 @@
-import { createDeviceSessionStore } from './device-session';
-import { createApiClient } from './client';
-import type { AuthResponse, LoginRequest, UserResponse } from '../types/auth';
-import { isDemoMode } from '../demo/mode';
-import { createDemoFetch } from '../demo/server';
+import type {
+  AuthResponse,
+  ChangePasswordRequest,
+  LoginRequest,
+  PasswordPolicy,
+  UserResponse,
+} from '../types/auth';
+import { api, clearSession, deviceSessions, getToken, sessionExpiredEvent, setToken } from './http';
 
-const tokenKey = isDemoMode ? 'itdesk.previewAccessToken' : 'itdesk.accessToken';
-export const deviceSessions = createDeviceSessionStore(sessionStorage, isDemoMode ? 'itdesk.previewDeviceSession' : 'itdesk.deviceSession');
-export const sessionExpiredEvent = 'itdesk:session-expired';
-/** Đọc access token đang lưu trong session của tab hiện tại. */
-export const getToken = () => sessionStorage.getItem(tokenKey);
-/** Xóa access token để kết thúc phiên đăng nhập cục bộ. */
-export const clearSession = () => { sessionStorage.removeItem(tokenKey); deviceSessions.clear(); };
-/** Chuẩn hóa base URL để người dùng dán domain Render có hoặc không có `/api` đều hoạt động. */
-const rawApiBase = (import.meta.env.VITE_API_BASE_URL || '/api').trim().replace(/\/+$/, '');
-const apiBaseUrl = /^https?:\/\//i.test(rawApiBase) && !rawApiBase.endsWith('/api')
-  ? `${rawApiBase}/api`
-  : rawApiBase;
-
-/** API dùng token hiện tại và phát sự kiện khi phiên bị máy chủ từ chối. */
-export const api = createApiClient(apiBaseUrl, getToken, () => {
-  clearSession();
-  window.dispatchEvent(new Event(sessionExpiredEvent));
-}, isDemoMode ? createDemoFetch() : fetch);
+export { clearSession, deviceSessions, getToken, sessionExpiredEvent };
 
 /**
- * Đăng nhập bằng thông tin xác thực và lưu token nhận được vào session.
- * @param values Tên đăng nhập và mật khẩu do người dùng cung cấp.
- * @returns Hồ sơ người dùng sau khi đăng nhập thành công.
+ * Đăng nhập bằng tên đăng nhập và mật khẩu, đồng thời lưu access token vào session của tab.
+ * @param values Thông tin xác thực do người dùng cung cấp.
  */
 export async function login(values: LoginRequest): Promise<UserResponse> {
-  const result = await api<AuthResponse>('/auth/login', { method: 'POST', body: JSON.stringify(values) });
+  const result = await api<AuthResponse>('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(values),
+  });
   deviceSessions.clear();
-  sessionStorage.setItem(tokenKey, result.accessToken);
+  setToken(result.accessToken);
   return result.user;
 }
 
-export function endMachineSession(saved: { deviceId: string; sessionId: string }) {
-  return api(`/machines/${encodeURIComponent(saved.deviceId)}/logout`, {
-    method: 'POST', headers: { 'X-Device-Session': saved.sessionId },
+/** Lấy hồ sơ người dùng của phiên hiện tại; hỗ trợ hủy request qua `AbortSignal`. */
+export function getCurrentUser(signal?: AbortSignal): Promise<UserResponse> {
+  return api<UserResponse>('/auth/me', { signal });
+}
+
+/** Đổi mật khẩu của nhân viên đang đăng nhập. */
+export function changePassword(values: ChangePasswordRequest): Promise<void> {
+  return api('/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify(values),
   });
 }
 
-/** Thứ tự trong tab bảo vệ phiên khi tín hiệu rời trang đến sau yêu cầu khôi phục. */
-export async function reportMachinePage(leaving: boolean) {
-  const saved = deviceSessions.read();
-  if (!saved || !getToken() || isDemoMode) return;
-  const key = 'itdesk.machinePageSequence';
-  const sequence = Number(sessionStorage.getItem(key) || 0) + 1;
-  sessionStorage.setItem(key, String(sequence));
-  await api(`/machines/${encodeURIComponent(saved.deviceId)}/page`, {
-    method: 'POST', keepalive: leaving, headers: { 'X-Device-Session': saved.sessionId },
-    body: JSON.stringify({ sequence, leaving }),
-  });
+/** Kiểm tra chính sách và mốc nhắc đổi mật khẩu của tài khoản hiện tại. */
+export function getPasswordPolicy(signal?: AbortSignal): Promise<PasswordPolicy> {
+  return api<PasswordPolicy>('/auth/password-policy', { signal });
 }
 
-/** Lấy hồ sơ của phiên hiện tại; cho phép hủy yêu cầu khi component bị tháo. */
-export const getCurrentUser = (signal?: AbortSignal) => api<UserResponse>('/auth/me', { signal });
+/** Ghi nhận người dùng bỏ qua lời nhắc đổi mật khẩu cho ngày chỉ định. */
+export function skipPasswordReminder(day: number): Promise<void> {
+  return api('/auth/password-reminder', {
+    method: 'POST',
+    body: JSON.stringify({ day }),
+  });
+}

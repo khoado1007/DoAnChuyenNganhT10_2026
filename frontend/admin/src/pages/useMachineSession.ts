@@ -1,13 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, clearSession, deviceSessions, endMachineSession, getToken, reportMachinePage } from '../api/auth';
+import { clearSession, deviceSessions, getToken } from '../api/auth';
 import { ApiError } from '../api/client';
-import { createMachineApi, type DeviceSession, type MachineProfile } from '../api/machines';
+import {
+  endMachineSession,
+  executeProfileOperation,
+  getProfileSnapshot,
+  reportMachinePage,
+  startMachineSession,
+} from '../api/machines';
+import type { NavigateFn } from '../hooks/usePathname';
 import type { UserResponse } from '../types/auth';
+import type { DeviceSession, MachineProfile } from '../types/machine';
+import { getErrorMessage } from '../utils/errors';
 
-const { operate, profileRequest } = createMachineApi(api);
-
+/**
+ * Hook quản lý vòng đời phiên đăng nhập trên một máy công ty cụ thể:
+ * khôi phục phiên khi tải lại trang, mở phiên mới kèm `ensure` Desktop,
+ * dọn phiên nếu khởi tạo thất bại và đăng xuất an toàn.
+ */
 export function useMachineSession(
-  device: string, navigate: (path: string, replace?: boolean) => void,
+  device: string,
+  navigate: NavigateFn,
   onUserChange: (user: UserResponse | null) => void,
 ) {
   const [profile, setProfile] = useState<MachineProfile | null>(null);
@@ -39,32 +52,46 @@ export function useMachineSession(
         return;
       }
       if (!saved) {
-        if (device && window.location.pathname === desktopPath) navigate(loginPath, true);
+        if (device && window.location.pathname === desktopPath) {
+          navigate(loginPath, true);
+        }
         setRestoring(false);
         return;
       }
+
       try {
+        // Báo tín hiệu `leaving = false` trước để hủy bỏ hiệu lực beacon `pagehide` trước đó.
         await reportMachinePage(false);
-        const snapshot = await profileRequest(device, saved.sessionId, signal);
+        const snapshot = await getProfileSnapshot(device, saved.sessionId, signal);
         if (signal.aborted) return;
-        if (snapshot.deviceId !== device || snapshot.sessionId !== saved.sessionId)
+        if (snapshot.deviceId !== device || snapshot.sessionId !== saved.sessionId) {
           throw new Error('Máy chủ trả về phiên không khớp với máy đã chọn.');
+        }
         setProfile(snapshot);
-        if (window.location.pathname !== desktopPath) navigate(desktopPath, true);
+        if (window.location.pathname !== desktopPath) {
+          navigate(desktopPath, true);
+        }
       } catch (cause) {
         if (signal.aborted) return;
         if (cause instanceof ApiError && [400, 401, 403, 404, 423].includes(cause.status)) {
           clearSession();
           onUserChange(null);
           navigate(loginPath, true);
-          setError(cause.status === 423 ? cause.message : 'Phiên đã hết hạn hoặc quyền sử dụng máy đã thay đổi. Vui lòng đăng nhập lại.');
+          setError(
+            cause.status === 423
+              ? cause.message
+              : 'Phiên đã hết hạn hoặc quyền sử dụng máy đã thay đổi. Vui lòng đăng nhập lại.',
+          );
         } else {
           setRestoreError('Chưa thể kiểm tra phiên trên máy. Kiểm tra kết nối và thử lại.');
         }
       } finally {
-        if (!signal.aborted) setRestoring(false);
+        if (!signal.aborted) {
+          setRestoring(false);
+        }
       }
     }
+
     void restore();
     return () => controller.abort();
   }, [device, loginPath, desktopPath, attempt, navigate, onUserChange]);
@@ -85,27 +112,35 @@ export function useMachineSession(
     setError('');
     let started: DeviceSession | undefined;
     try {
-      started = await api<DeviceSession>(`/machines/${encodeURIComponent(device)}/sessions`, {
-        method: 'POST', body: '{}', signal,
-      });
+      started = await startMachineSession(device, signal);
       if (signal.aborted) return;
       deviceSessions.save(started);
-      const snapshot = await operate(device, started.sessionId, { kind: 'ensure', folder: 'Desktop' }, signal);
+      const snapshot = await executeProfileOperation(
+        device,
+        started.sessionId,
+        { kind: 'ensure', folder: 'Desktop' },
+        signal,
+      );
       if (signal.aborted) return;
       setProfile(snapshot);
       onUserChange(user);
       navigate(desktopPath, true);
     } catch (cause) {
       if (signal.aborted) return;
+      // Nếu mở phiên thành công nhưng `ensure` lỗi, cố gắng đóng phiên để tránh khóa máy với người khác.
       try {
         if (started) await endMachineSession(started);
         if (!signal.aborted) clearSession();
       } catch (cleanup) {
-        if (!signal.aborted) setRestoreError(`Chưa thể đóng phiên vừa tạo. Hãy thử khôi phục phiên. ${(cleanup as Error).message}`);
+        if (!signal.aborted) {
+          setRestoreError(
+            `Chưa thể đóng phiên vừa tạo. Hãy thử khôi phục phiên. ${getErrorMessage(cleanup)}`,
+          );
+        }
       }
       if (!signal.aborted) {
         onUserChange(null);
-        setError((cause as Error).message);
+        setError(getErrorMessage(cause, 'Không thể mở phiên trên máy.'));
       }
     }
   }
@@ -119,13 +154,12 @@ export function useMachineSession(
       await endMachineSession(profile);
       if (!signal.aborted) returnToLogin();
     } catch (cause) {
-      if (!signal.aborted) {
-        if (cause instanceof ApiError && [401, 403, 423].includes(cause.status)) {
-          returnToLogin();
-        } else {
-          setError((cause as Error).message);
-          setLeaving(false);
-        }
+      if (signal.aborted) return;
+      if (cause instanceof ApiError && [401, 403, 423].includes(cause.status)) {
+        returnToLogin();
+      } else {
+        setError(getErrorMessage(cause, 'Chưa thể đăng xuất máy.'));
+        setLeaving(false);
       }
     }
   }
@@ -136,7 +170,16 @@ export function useMachineSession(
   }
 
   return {
-    profile: profile?.deviceId === device ? profile : null, error, restoring, restoreError, leaving,
-    passwordChanged, enter, leave, returnToLogin, afterPasswordChange, retry: () => setAttempt(n => n + 1),
+    profile: profile?.deviceId === device ? profile : null,
+    error,
+    restoring,
+    restoreError,
+    leaving,
+    passwordChanged,
+    enter,
+    leave,
+    returnToLogin,
+    afterPasswordChange,
+    retry: () => setAttempt(value => value + 1),
   };
 }

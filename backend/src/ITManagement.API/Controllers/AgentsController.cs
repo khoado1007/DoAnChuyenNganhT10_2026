@@ -1,3 +1,4 @@
+using ITManagement.API.Extensions;
 using ITManagement.API.Responses;
 using ITManagement.Application.Common.Exceptions;
 using ITManagement.Application.Contracts.Agents;
@@ -9,78 +10,103 @@ using Microsoft.AspNetCore.RateLimiting;
 
 namespace ITManagement.API.Controllers;
 
-/// <summary>Khởi tạo controller quản lý đăng ký, heartbeat và trạng thái agent.</summary>
+/// <summary>
+/// Quản lý vòng đời Agent (Admin) và tiếp nhận giao thức enroll, heartbeat, poll/authorize/result từ Agent máy trạm.
+/// </summary>
 [ApiController]
 [Route("api/agents")]
 [RequestSizeLimit(8192)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class AgentsController(IAgentService agents, IProfileOperationService profileOperations) : ControllerBase
+public sealed class AgentsController(
+    IAgentAdminService agentAdmin,
+    IAgentProtocolService agentProtocol,
+    IAgentOperationCallbackService operationCallbacks) : ControllerBase
 {
-    private string GetAgentCredential()
+    private const string AgentSchemePrefix = "Agent ";
+
+    private string ExtractAgentCredential()
     {
         var header = Request.Headers.Authorization.ToString();
-        if (!header.StartsWith("Agent ", StringComparison.OrdinalIgnoreCase))
+        if (!header.StartsWith(AgentSchemePrefix, StringComparison.OrdinalIgnoreCase))
+        {
             throw new AuthenticationRequiredException("Cần credential Agent.");
-        return header[6..];
+        }
+
+        return header[AgentSchemePrefix.Length..];
     }
 
-    /// <summary>Cấp phát token đăng ký cho agent theo yêu cầu của quản trị viên.</summary>
+    /// <summary>Cấp phát token dùng một lần để đăng ký Agent mới cho thiết bị.</summary>
     [Authorize(Policy = "AdminOnly")]
     [HttpPost("enrollment-tokens")]
-    public async Task<ActionResult<ApiResponse<EnrollmentIssued>>> Issue(IssueEnrollmentRequest request, CancellationToken ct)
-        => Ok(ApiResponse<EnrollmentIssued>.Ok(await agents.IssueAsync(request, ct)));
+    public async Task<ActionResult<ApiResponse<EnrollmentIssued>>> Issue(IssueEnrollmentRequest request, CancellationToken ct) =>
+        Ok(ApiResponse<EnrollmentIssued>.Ok(await agentAdmin.IssueAsync(request, ct)));
 
-    /// <summary>Cấp phát token khôi phục để đăng ký lại agent.</summary>
+    /// <summary>Cấp phát token khôi phục để thay thế Agent hiện hành trên thiết bị.</summary>
     [Authorize(Policy = "AdminOnly")]
     [HttpPost("recovery-tokens")]
-    public async Task<ActionResult<ApiResponse<EnrollmentIssued>>> IssueRecovery(IssueRecoveryRequest request, CancellationToken ct)
-        => Ok(ApiResponse<EnrollmentIssued>.Ok(await agents.IssueRecoveryAsync(request, ct)));
+    public async Task<ActionResult<ApiResponse<EnrollmentIssued>>> IssueRecovery(IssueRecoveryRequest request, CancellationToken ct) =>
+        Ok(ApiResponse<EnrollmentIssued>.Ok(await agentAdmin.IssueRecoveryAsync(request, ct)));
 
-    /// <summary>Đăng ký agent bằng token và trả về thông tin xác thực ban đầu.</summary>
-    [AllowAnonymous, EnableRateLimiting("agent-enrollment")]
+    /// <summary>Đăng ký Agent bằng token một lần và trả về credential ban đầu.</summary>
+    [AllowAnonymous]
+    [AgentAnonymousEnrollment]
+    [EnableRateLimiting("agent-enrollment")]
     [HttpPost("enroll")]
-    public async Task<ActionResult<ApiResponse<AgentEnrolled>>> Enroll(EnrollRequest request, CancellationToken ct)
-        => Ok(ApiResponse<AgentEnrolled>.Ok(await agents.EnrollAsync(request, ct)));
+    public async Task<ActionResult<ApiResponse<AgentEnrolled>>> Enroll(EnrollRequest request, CancellationToken ct) =>
+        Ok(ApiResponse<AgentEnrolled>.Ok(await agentProtocol.EnrollAsync(request, ct)));
 
-    /// <summary>Nhận heartbeat từ agent sau khi xác thực credential.</summary>
-    [AllowAnonymous, EnableRateLimiting("agent-heartbeat")]
+    /// <summary>Nhận heartbeat định kỳ kèm thông số phần cứng từ Agent.</summary>
+    [AllowAnonymous]
+    [AgentCredentialAuth]
+    [EnableRateLimiting("agent-heartbeat")]
     [HttpPost("heartbeat")]
-    public async Task<ActionResult<ApiResponse<HeartbeatAccepted>>> Heartbeat(HeartbeatRequest request, CancellationToken ct)
-        => Ok(ApiResponse<HeartbeatAccepted>.Ok(await agents.HeartbeatAsync(GetAgentCredential(), request, ct)));
+    public async Task<ActionResult<ApiResponse<HeartbeatAccepted>>> Heartbeat(HeartbeatRequest request, CancellationToken ct) =>
+        Ok(ApiResponse<HeartbeatAccepted>.Ok(await agentProtocol.HeartbeatAsync(ExtractAgentCredential(), request, ct)));
 
-    /// <summary>Liệt kê các agent đã đăng ký.</summary>
+    /// <summary>Liệt kê toàn bộ Agent đã đăng ký kèm trạng thái online/offline.</summary>
     [Authorize(Policy = "AdminOnly")]
     [HttpGet]
-    public async Task<ActionResult<ApiResponse<IReadOnlyList<AgentResponse>>>> List(CancellationToken ct)
-        => Ok(ApiResponse<IReadOnlyList<AgentResponse>>.Ok(await agents.ListAsync(ct)));
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<AgentResponse>>>> List(CancellationToken ct) =>
+        Ok(ApiResponse<IReadOnlyList<AgentResponse>>.Ok(await agentAdmin.ListAsync(ct)));
 
-    /// <summary>Vô hiệu hóa agent theo mã định danh.</summary>
+    /// <summary>Vô hiệu hóa Agent theo mã định danh.</summary>
     [Authorize(Policy = "AdminOnly")]
     [HttpPost("{id:guid}/disable")]
     public async Task<ActionResult<ApiResponse<bool>>> Disable(Guid id, CancellationToken ct)
     {
-        await agents.DisableAsync(id, ct);
+        await agentAdmin.DisableAsync(id, ct);
         return Ok(ApiResponse<bool>.Ok(true));
     }
 
-    /// <summary>Agent thăm dò (poll) lệnh xử lý profile đang chờ.</summary>
+    /// <summary>Agent thăm dò (poll) lệnh thao tác hồ sơ đang chờ trong hàng đợi.</summary>
     [AllowAnonymous]
+    [AgentCredentialAuth]
     [HttpPost("operations/poll")]
-    public async Task<ActionResult<ApiResponse<AgentPollResponse>>> Poll(CancellationToken ct)
-        => Ok(ApiResponse<AgentPollResponse>.Ok(await profileOperations.PollOperationAsync(GetAgentCredential(), ct)));
+    public async Task<ActionResult<ApiResponse<AgentPollResponse>>> Poll(CancellationToken ct) =>
+        Ok(ApiResponse<AgentPollResponse>.Ok(await operationCallbacks.PollOperationAsync(ExtractAgentCredential(), ct)));
 
-    /// <summary>Agent xác thực quyền thực thi lệnh trước khi thao tác đĩa.</summary>
+    /// <summary>Agent xin xác nhận quyền thực thi lệnh trước khi ghi xuống đĩa cục bộ.</summary>
     [AllowAnonymous]
+    [AgentCredentialAuth]
     [HttpPost("operations/{id:guid}/authorize")]
-    public async Task<ActionResult<ApiResponse<AgentAuthorizeResponse>>> Authorize(Guid id, [FromBody] AgentAuthorizeRequest request, CancellationToken ct)
-        => Ok(ApiResponse<AgentAuthorizeResponse>.Ok(await profileOperations.AuthorizeOperationAsync(GetAgentCredential(), id, ct, request.ReconciliationId)));
+    public async Task<ActionResult<ApiResponse<AgentAuthorizeResponse>>> Authorize(
+        Guid id,
+        [FromBody] AgentAuthorizeRequest request,
+        CancellationToken ct) =>
+        Ok(ApiResponse<AgentAuthorizeResponse>.Ok(
+            await operationCallbacks.AuthorizeOperationAsync(ExtractAgentCredential(), id, ct, request.ReconciliationId)));
 
-    /// <summary>Agent báo cáo kết quả thực thi lệnh cục bộ.</summary>
+    /// <summary>Agent nộp kết quả thực thi và danh sách tệp mới nhất sau khi hoàn tất lệnh.</summary>
     [AllowAnonymous]
-    [HttpPost("operations/{id:guid}/result"), RequestSizeLimit(12 * 1024 * 1024)]
-    public async Task<ActionResult<ApiResponse<object>>> SubmitResult(Guid id, [FromBody] AgentFileResult result, CancellationToken ct)
+    [AgentCredentialAuth]
+    [HttpPost("operations/{id:guid}/result")]
+    [RequestSizeLimit(12 * 1024 * 1024)]
+    public async Task<ActionResult<ApiResponse<object>>> SubmitResult(
+        Guid id,
+        [FromBody] AgentFileResult result,
+        CancellationToken ct)
     {
-        await profileOperations.HandleAgentResultAsync(GetAgentCredential(), id, result, ct);
+        await operationCallbacks.HandleAgentResultAsync(ExtractAgentCredential(), id, result, ct);
         return Ok(ApiResponse<object>.Ok(new { accepted = true }));
     }
 }

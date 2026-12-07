@@ -1,120 +1,188 @@
 using System.Text.RegularExpressions;
 using ITManagement.Application.Common.Interfaces;
+using ITManagement.Domain.Exceptions;
 using Microsoft.Extensions.Configuration;
+
 namespace ITManagement.Infrastructure.FileStorage;
 
-// Storage keys are private, generated identifiers. Display names never become paths.
-public sealed class LocalFileStorageService : IFileStorageService
+/// <summary>
+/// Lưu trữ tệp riêng tư trên hệ thống tệp cục bộ / Docker volume.
+/// Khóa lưu trữ luôn là định danh ngẫu nhiên (<c>{userId:D}/{objectId:N}</c>); tên hiển thị của người dùng không bao giờ trở thành đường dẫn.
+/// </summary>
+public sealed partial class LocalFileStorageService : IFileStorageService
 {
-    private readonly string root;
-    /// <summary>Khởi tạo dịch vụ lưu tệp cục bộ từ cấu hình.</summary>
+    private const int StreamBufferSize = 81920;
+    private readonly string _root;
+
+    [GeneratedRegex(@"\A(?:[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})(?:\.[a-zA-Z0-9]{1,16})?\z")]
+    private static partial Regex ValidObjectNameRegex();
+
+    /// <summary>Khởi tạo dịch vụ lưu tệp cục bộ từ cấu hình <c>FileStorage:RootPath</c>.</summary>
     public LocalFileStorageService(IConfiguration config)
     {
-        root = Path.GetFullPath(config["FileStorage:RootPath"] ?? throw new InvalidOperationException("FileStorage:RootPath không được cấu hình."));
-        Directory.CreateDirectory(root);
-        RejectLink(root);
+        var configuredRoot = config["FileStorage:RootPath"]
+            ?? throw new InvalidOperationException("FileStorage:RootPath không được cấu hình.");
+
+        _root = Path.GetFullPath(configuredRoot);
+        Directory.CreateDirectory(_root);
+        StoragePathGuard.RejectReparsePoint(_root);
     }
-    // Từ chối đường dẫn liên kết để ngăn truy cập ngoài vùng lưu trữ.
-    private static void RejectLink(string path)
-    {
-        try
-        {
-            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-                throw new ArgumentException("Storage không cho phép liên kết hoặc reparse point.");
-        }
-        catch (FileNotFoundException) { }
-        catch (DirectoryNotFoundException) { }
-    }
-    // Giải quyết khóa lưu trữ thành đường dẫn an toàn trong thư mục gốc.
-    private string Resolve(string key)
+
+    /// <summary>Giải quyết khóa lưu trữ thành đường dẫn tuyệt đối an toàn, chặn path traversal và symlink.</summary>
+    private string ResolveSafePath(string key)
     {
         var parts = key.Replace('\\', '/').Split('/');
-        if (parts.Length != 2 || !Guid.TryParseExact(parts[0], "D", out _)
-            || !Regex.IsMatch(parts[1], @"\A(?:[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})(?:\.[a-zA-Z0-9]{1,16})?\z"))
+        if (parts.Length != 2
+            || !Guid.TryParseExact(parts[0], "D", out _)
+            || !ValidObjectNameRegex().IsMatch(parts[1]))
+        {
             throw new ArgumentException("Storage key không hợp lệ.");
-        var directory = Path.Combine(root, parts[0]);
+        }
+
+        var directory = Path.Combine(_root, parts[0]);
         var path = Path.Combine(directory, parts[1]);
-        RejectLink(root); RejectLink(directory); RejectLink(path);
+
+        StoragePathGuard.RejectReparsePoint(_root);
+        StoragePathGuard.RejectReparsePoint(directory);
+        StoragePathGuard.RejectReparsePoint(path);
+
         return path;
     }
-    /// <summary>Lưu luồng dữ liệu vào vùng lưu trữ cục bộ.</summary>
-    public async Task<string> SaveAsync(Guid userId, string fileName, Stream content, CancellationToken ct = default)
-        => (await SaveLimitedAsync(userId, fileName, content, long.MaxValue, ct)).StoragePath;
 
-    /// <summary>Lưu tệp đồng thời giới hạn kích thước thực tế được ghi.</summary>
-    public async Task<StoredFile> SaveLimitedAsync(Guid userId, string fileName, Stream content, long maxBytes, CancellationToken ct = default)
+    /// <inheritdoc />
+    public async Task<string> SaveAsync(Guid userId, string fileName, Stream content, CancellationToken ct = default) =>
+        (await SaveLimitedAsync(userId, fileName, content, long.MaxValue, ct)).StoragePath;
+
+    /// <inheritdoc />
+    public async Task<StoredFile> SaveLimitedAsync(
+        Guid userId,
+        string fileName,
+        Stream content,
+        long maxBytes,
+        CancellationToken ct = default)
     {
+        _ = fileName; // Tên hiển thị không bao giờ dùng làm tên tệp trên đĩa để tránh path traversal.
         ArgumentOutOfRangeException.ThrowIfNegative(maxBytes);
         ct.ThrowIfCancellationRequested();
+
         var key = $"{userId:D}/{Guid.NewGuid():N}";
-        var path = Resolve(key);
+        var path = ResolveSafePath(key);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        path = Resolve(key);
+        path = ResolveSafePath(key);
+
         var created = false;
         try
         {
-            await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous);
+            await using var output = new FileStream(
+                path,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None,
+                StreamBufferSize,
+                FileOptions.Asynchronous);
+
             created = true;
-            var buffer = new byte[81920];
-            long total = 0;
+            var buffer = new byte[StreamBufferSize];
+            long totalBytes = 0;
+
             while (true)
             {
-                var read = await content.ReadAsync(buffer.AsMemory(), ct);
-                if (read == 0) break;
-                if (read > maxBytes - total)
-                    throw new ITManagement.Domain.Exceptions.QuotaExceededException(total > long.MaxValue - read ? long.MaxValue : total + read, maxBytes);
-                await output.WriteAsync(buffer.AsMemory(0, read), ct);
-                total += read;
+                var bytesRead = await content.ReadAsync(buffer.AsMemory(), ct);
+                if (bytesRead == 0)
+                {
+                    break;
+                }
+
+                if (bytesRead > maxBytes - totalBytes)
+                {
+                    var attempted = totalBytes > long.MaxValue - bytesRead ? long.MaxValue : totalBytes + bytesRead;
+                    throw new QuotaExceededException(attempted, maxBytes);
+                }
+
+                await output.WriteAsync(buffer.AsMemory(0, bytesRead), ct);
+                totalBytes += bytesRead;
             }
-            return new StoredFile(key, total);
+
+            return new StoredFile(key, totalBytes);
         }
         catch
         {
-            if (created) File.Delete(path);
+            if (created)
+            {
+                File.Delete(path);
+            }
+
             throw;
         }
     }
-    /// <summary>Kiểm tra các đối tượng và metadata trong vùng lưu trữ.</summary>
+
+    /// <inheritdoc />
     public Task<StorageInventory> InspectAsync(Guid userId, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        RejectLink(root);
-        var directory = Path.Combine(root, userId.ToString("D"));
-        RejectLink(directory);
+        StoragePathGuard.RejectReparsePoint(_root);
+
+        var directory = Path.Combine(_root, userId.ToString("D"));
+        StoragePathGuard.RejectReparsePoint(directory);
+
         var keys = new List<string>();
         var skipped = 0;
-        if (!Directory.Exists(directory)) return Task.FromResult(new StorageInventory(keys, skipped));
+        if (!Directory.Exists(directory))
+        {
+            return Task.FromResult(new StorageInventory(keys, skipped));
+        }
+
         foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
         {
             ct.ThrowIfCancellationRequested();
             try
             {
                 var key = $"{userId:D}/{Path.GetFileName(entry)}";
-                var path = Resolve(key);
+                var path = ResolveSafePath(key);
                 if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
-                { skipped++; continue; }
+                {
+                    skipped++;
+                    continue;
+                }
+
                 keys.Add(key);
             }
-            catch (ArgumentException) { skipped++; }
-            catch (FileNotFoundException) { skipped++; }
+            catch (Exception ex) when (ex is ArgumentException or FileNotFoundException)
+            {
+                skipped++;
+            }
         }
+
         return Task.FromResult(new StorageInventory(keys, skipped));
     }
-    /// <summary>Mở luồng đọc của đối tượng lưu trữ.</summary>
+
+    /// <inheritdoc />
     public Task<Stream> ReadAsync(string storagePath, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        Stream stream = new FileStream(Resolve(storagePath), FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        Stream stream = new FileStream(
+            ResolveSafePath(storagePath),
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read | FileShare.Delete,
+            StreamBufferSize,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+
         return Task.FromResult(stream);
     }
-    /// <summary>Xóa đối tượng khỏi vùng lưu trữ cục bộ.</summary>
+
+    /// <inheritdoc />
     public Task DeleteAsync(string storagePath, CancellationToken ct = default)
     {
-        ct.ThrowIfCancellationRequested(); File.Delete(Resolve(storagePath)); return Task.CompletedTask;
+        ct.ThrowIfCancellationRequested();
+        File.Delete(ResolveSafePath(storagePath));
+        return Task.CompletedTask;
     }
-    /// <summary>Kiểm tra đối tượng lưu trữ có tồn tại hay không.</summary>
+
+    /// <inheritdoc />
     public Task<bool> ExistsAsync(string storagePath, CancellationToken ct = default)
     {
-        ct.ThrowIfCancellationRequested(); return Task.FromResult(File.Exists(Resolve(storagePath)));
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(File.Exists(ResolveSafePath(storagePath)));
     }
 }

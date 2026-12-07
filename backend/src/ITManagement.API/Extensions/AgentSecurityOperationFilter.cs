@@ -1,21 +1,34 @@
-using ITManagement.API.Controllers;
+using System.Reflection;
 using Microsoft.OpenApi.Models;
 using Swashbuckle.AspNetCore.SwaggerGen;
 
 namespace ITManagement.API.Extensions;
 
+/// <summary>
+/// Bộ lọc OpenAPI gắn mô tả bảo mật <c>Agent</c> hoặc ẩn danh dựa trên attribute metadata của endpoint (OCP).
+/// </summary>
 public sealed class AgentSecurityOperationFilter : IOperationFilter
 {
-    /// <summary>Bổ sung mô tả xác thực riêng cho credential của agent trong OpenAPI.</summary>
+    private static readonly OpenApiSecurityRequirement AgentSchemeRequirement = new()
+    {
+        [new OpenApiSecurityScheme
+        {
+            Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Agent" }
+        }] = []
+    };
+
+    /// <summary>Áp dụng cấu hình security scheme tương ứng cho các endpoint giao tiếp với Agent.</summary>
     public void Apply(OpenApiOperation operation, OperationFilterContext context)
     {
-        if (context.MethodInfo.DeclaringType != typeof(AgentsController)) return;
-        if (context.MethodInfo.Name == nameof(AgentsController.Enroll))
+        if (context.MethodInfo.GetCustomAttribute<AgentAnonymousEnrollmentAttribute>() is not null)
+        {
             operation.Security = [new OpenApiSecurityRequirement()];
-        if (context.MethodInfo.Name == nameof(AgentsController.Heartbeat))
-            operation.Security = [new OpenApiSecurityRequirement
-            {
-                [new OpenApiSecurityScheme { Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Agent" } }] = []
-            }];
+            return;
+        }
+
+        if (context.MethodInfo.GetCustomAttribute<AgentCredentialAuthAttribute>() is not null)
+        {
+            operation.Security = [AgentSchemeRequirement];
+        }
     }
 }

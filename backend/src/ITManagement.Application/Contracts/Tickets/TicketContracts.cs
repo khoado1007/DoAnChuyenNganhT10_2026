@@ -37,12 +37,6 @@ public sealed record TicketListItemResponse(
     string? AssetCode = null,
     string? AssetName = null);
 
-/// <summary>Hợp đồng ticket rút gọn còn dùng cho dashboard; danh sách mới dùng <see cref="TicketListItemResponse"/>.</summary>
-public sealed record TicketResponse(Guid Id, string TicketNumber, string Title, string Description,
-    TicketCategory Category, TicketPriority Priority, TicketStatus Status,
-    Guid CreatedByUserId, string CreatedByName, Guid? AssignedToUserId, string? AssignedToName,
-    DateTime CreatedAt, DateTime? UpdatedAt);
-
 /// <summary>Bình luận/ghi chú trên ticket; ghi chú nội bộ chỉ Admin và Technician thấy.</summary>
 public sealed record TicketCommentResponse(
     Guid Id,

@@ -1,0 +1,32 @@
+# Quy ước định dạng thống nhất cho toàn bộ dự án IT Management (.NET 10 + React/TypeScript)
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+# Backend C#
+[*.cs]
+indent_style = space
+indent_size = 4
+csharp_style_namespace_declarations = file_scoped:suggestion
+csharp_prefer_braces = true:suggestion
+csharp_new_line_before_open_brace = all
+csharp_indent_case_contents = true
+csharp_indent_switch_labels = true
+dotnet_sort_system_directives_first = true
+
+# Project & XML files
+[*.{csproj,slnx,props,targets,xml}]
+indent_style = space
+indent_size = 2
+
+# Frontend TypeScript / React / JavaScript / CSS / JSON / YAML
+[*.{ts,tsx,js,jsx,mjs,cjs,css,scss,html,json,yml,yaml}]
+indent_style = space
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false

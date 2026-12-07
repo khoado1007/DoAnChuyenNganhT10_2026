@@ -2,18 +2,22 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { ConfigProvider } from 'antd';
 import viVN from 'antd/locale/vi_VN';
-import App from './App';
-import PageBoundary from './PageBoundary';
 import '@fontsource/be-vietnam-pro/400.css';
 import '@fontsource/be-vietnam-pro/500.css';
 import '@fontsource/be-vietnam-pro/600.css';
 import '@fontsource/be-vietnam-pro/700.css';
-import './styles.css';
+import App from './App';
 import DemoBanner from './demo/DemoBanner';
 import { isDemoMode } from './demo/mode';
+import PageBoundary from './PageBoundary';
+import './styles.css';
 
-if (isDemoMode) document.body.classList.add('demo-mode');
+// Gắn class toàn cục khi ở chế độ demo để bù trừ chiều cao cho thanh `DemoBanner`.
+if (isDemoMode) {
+  document.body.classList.add('demo-mode');
+}
 
+/** Khởi tạo ứng dụng React với locale tiếng Việt và bộ token chủ đề Ant Design của IT Desk. */
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ConfigProvider
@@ -42,8 +46,10 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         },
       }}
     >
-      <DemoBanner /><PageBoundary><App /></PageBoundary>
+      <DemoBanner />
+      <PageBoundary>
+        <App />
+      </PageBoundary>
     </ConfigProvider>
   </React.StrictMode>,
 );
-

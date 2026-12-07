@@ -6,32 +6,25 @@ using ITManagement.Domain.Exceptions;
 namespace ITManagement.API.Middleware;
 
 /// <summary>
-/// Global exception handler — chuyển mọi exception thành ApiResponse chuẩn.
-/// Không để lộ stack trace ra ngoài trên production.
+/// Middleware xử lý ngoại lệ toàn cục — chuyển mọi exception thành <see cref="ApiResponse"/> chuẩn camelCase.
+/// Ẩn thông tin chi tiết/stack trace trên môi trường production.
 /// </summary>
-public class ExceptionHandlingMiddleware
+public sealed class ExceptionHandlingMiddleware(
+    RequestDelegate next,
+    ILogger<ExceptionHandlingMiddleware> logger,
+    IHostEnvironment env)
 {
-    private readonly RequestDelegate _next;
-    private readonly ILogger<ExceptionHandlingMiddleware> _logger;
-    private readonly IHostEnvironment _env;
-
-    /// <summary>Khởi tạo middleware xử lý ngoại lệ cho yêu cầu HTTP.</summary>
-    public ExceptionHandlingMiddleware(
-        RequestDelegate next,
-        ILogger<ExceptionHandlingMiddleware> logger,
-        IHostEnvironment env)
+    private static readonly JsonSerializerOptions CamelCaseJsonOptions = new()
     {
-        _next = next;
-        _logger = logger;
-        _env = env;
-    }
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+    };
 
-    /// <summary>Chuyển tiếp yêu cầu và chuyển ngoại lệ thành phản hồi API phù hợp.</summary>
+    /// <summary>Chuyển tiếp yêu cầu HTTP và bắt ngoại lệ chưa được xử lý.</summary>
     public async Task InvokeAsync(HttpContext context)
     {
         try
         {
-            await _next(context);
+            await next(context);
         }
         catch (Exception ex)
         {
@@ -39,32 +32,34 @@ public class ExceptionHandlingMiddleware
         }
     }
 
-    // Ánh xạ ngoại lệ sang mã trạng thái và nội dung phản hồi HTTP.
     private async Task HandleExceptionAsync(HttpContext context, Exception exception)
     {
-        _logger.LogError(exception, "Unhandled exception: {Message}", exception.Message);
+        logger.LogError(exception, "Ngoại lệ chưa được xử lý: {Message}", exception.Message);
 
         context.Response.ContentType = "application/json";
 
         (int statusCode, string message, IReadOnlyDictionary<string, string[]>? errors) = exception switch
         {
-            SimulationException se => (se.StatusCode, se.Message, new Dictionary<string, string[]> { ["code"] = [se.Code] }),
+            SimulationException se => (
+                se.StatusCode,
+                se.Message,
+                new Dictionary<string, string[]> { ["code"] = [se.Code] }),
             AuthenticationRequiredException => (StatusCodes.Status401Unauthorized, exception.Message, null),
             NotFoundException => (StatusCodes.Status404NotFound, exception.Message, null),
             UnauthorizedException => (StatusCodes.Status403Forbidden, exception.Message, null),
-            Domain.Exceptions.ValidationException ve => (StatusCodes.Status422UnprocessableEntity, exception.Message, ve.Errors),
+            ValidationException ve => (StatusCodes.Status422UnprocessableEntity, exception.Message, ve.Errors),
             QuotaExceededException => (StatusCodes.Status413RequestEntityTooLarge, exception.Message, null),
             BusinessRuleException => (StatusCodes.Status400BadRequest, exception.Message, null),
-            _ => (StatusCodes.Status500InternalServerError,
-                  _env.IsDevelopment() ? exception.Message : "Đã xảy ra lỗi nội bộ. Vui lòng thử lại sau.",
-                  null)
+            _ => (
+                StatusCodes.Status500InternalServerError,
+                env.IsDevelopment() ? exception.Message : "Đã xảy ra lỗi nội bộ. Vui lòng thử lại sau.",
+                null)
         };
 
         context.Response.StatusCode = statusCode;
 
-        var response = ApiResponse.Fail(message, errors);
-        var json = JsonSerializer.Serialize(response, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
-
+        var payload = ApiResponse.Fail(message, errors);
+        var json = JsonSerializer.Serialize(payload, CamelCaseJsonOptions);
         await context.Response.WriteAsync(json);
     }
 }

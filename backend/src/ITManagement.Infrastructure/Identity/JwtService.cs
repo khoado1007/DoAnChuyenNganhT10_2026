@@ -1,32 +1,34 @@
-using ITManagement.Application.Common.Interfaces;
-using Microsoft.Extensions.Configuration;
-using Microsoft.IdentityModel.Tokens;
+using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using ITManagement.Application.Common.Interfaces;
+using Microsoft.Extensions.Configuration;
+using Microsoft.IdentityModel.Tokens;
 
 namespace ITManagement.Infrastructure.Identity;
 
-public class JwtService : IJwtService
+/// <summary>
+/// Triển khai phát hành và xác thực JWT access token (HMAC-SHA256).
+/// Sử dụng <see cref="TimeProvider"/> để nhất quán thời gian UTC và hỗ trợ kiểm thử.
+/// </summary>
+public class JwtService(IConfiguration config, TimeProvider? clock = null) : IJwtService
 {
-    private readonly IConfiguration _config;
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
-    /// <summary>Khởi tạo dịch vụ phát hành và kiểm tra token.</summary>
-    public JwtService(IConfiguration config)
-    {
-        _config = config;
-    }
+    private string Secret => JwtSecretResolver.Resolve(config)!;
 
-    private string Secret => string.IsNullOrWhiteSpace(_config["Jwt:Secret"])
-        ? _config["JWT_SECRET"]!
-        : _config["Jwt:Secret"]!;
-
-    /// <summary>Tạo access token JWT cho người dùng đã xác thực.</summary>
-    public string GenerateAccessToken(Guid userId, string username, string role, string email, int securityVersion = 0)
+    /// <inheritdoc />
+    public string GenerateAccessToken(
+        Guid userId,
+        string username,
+        string role,
+        string email,
+        int securityVersion = 0)
     {
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(Secret));
-        var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
+        var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
         var claims = new[]
         {
@@ -34,31 +36,33 @@ public class JwtService : IJwtService
             new Claim(JwtRegisteredClaimNames.UniqueName, username),
             new Claim(ClaimTypes.Role, role),
             new Claim(JwtRegisteredClaimNames.Email, email),
-            new Claim("security_version", securityVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            new Claim("security_version", securityVersion.ToString(CultureInfo.InvariantCulture)),
             new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
         };
 
-        var token = new JwtSecurityToken(
-            issuer: _config["Jwt:Issuer"],
-            audience: _config["Jwt:Audience"],
-            claims: claims,
-            expires: DateTime.UtcNow.AddMinutes(double.Parse(_config["Jwt:ExpiryMinutes"] ?? "60")),
-            signingCredentials: creds
-        );
+        var expiryMinutes = double.Parse(
+            config["Jwt:ExpiryMinutes"] ?? "60",
+            CultureInfo.InvariantCulture);
 
+        var token = new JwtSecurityToken(
+            issuer: config["Jwt:Issuer"],
+            audience: config["Jwt:Audience"],
+            claims: claims,
+            expires: _clock.GetUtcNow().UtcDateTime.AddMinutes(expiryMinutes),
+            signingCredentials: credentials);
+
+        // Khởi tạo handler cục bộ vì JwtSecurityTokenHandler không đảm bảo thread-safe khi cấu hình đồng thời.
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
 
-    /// <summary>Tạo refresh token ngẫu nhiên để gia hạn phiên.</summary>
+    /// <inheritdoc />
     public string GenerateRefreshToken()
     {
-        var bytes = new byte[64];
-        using var rng = RandomNumberGenerator.Create();
-        rng.GetBytes(bytes);
+        var bytes = RandomNumberGenerator.GetBytes(64);
         return Convert.ToBase64String(bytes);
     }
 
-    /// <summary>Kiểm tra token JWT và trích xuất mã người dùng, tên đăng nhập cùng vai trò.</summary>
+    /// <inheritdoc />
     public (Guid userId, string username, string role) ValidateToken(string token)
     {
         var handler = new JwtSecurityTokenHandler();
@@ -69,9 +73,9 @@ public class JwtService : IJwtService
             ValidateIssuerSigningKey = true,
             IssuerSigningKey = new SymmetricSecurityKey(key),
             ValidateIssuer = true,
-            ValidIssuer = _config["Jwt:Issuer"],
+            ValidIssuer = config["Jwt:Issuer"],
             ValidateAudience = true,
-            ValidAudience = _config["Jwt:Audience"],
+            ValidAudience = config["Jwt:Audience"],
             ValidateLifetime = true
         }, out var validatedToken);
 

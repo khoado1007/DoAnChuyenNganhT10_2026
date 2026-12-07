@@ -1,5 +1,6 @@
 namespace ITManagement.Domain.Enums;
 
+/// <summary>Vai trò phân quyền trong hệ thống.</summary>
 public enum UserRole
 {
     Admin = 1,
@@ -7,6 +8,7 @@ public enum UserRole
     Employee = 3
 }
 
+/// <summary>Trạng thái hoạt động của tài khoản người dùng.</summary>
 public enum UserStatus
 {
     Active = 1,
@@ -14,15 +16,26 @@ public enum UserStatus
     Inactive = 3
 }
 
+/// <summary>Trạng thái vòng đời thiết bị CNTT.</summary>
 public enum AssetStatus
 {
-    Available = 1,    // Sẵn sàng cấp phát
-    Assigned = 2,     // Đang được cấp phát
-    UnderMaintenance = 3, // Đang bảo trì
-    Retired = 4,      // Đã nghỉ hưu
-    Disabled = 5      // Bị vô hiệu hóa
+    /// <summary>Sẵn sàng cấp phát và sử dụng.</summary>
+    Available = 1,
+
+    /// <summary>Đang được bàn giao cho nhân viên.</summary>
+    Assigned = 2,
+
+    /// <summary>Đang bảo trì, không cho đăng nhập mô phỏng.</summary>
+    UnderMaintenance = 3,
+
+    /// <summary>Đã thanh lý / ngừng sử dụng.</summary>
+    Retired = 4,
+
+    /// <summary>Bị vô hiệu hóa.</summary>
+    Disabled = 5
 }
 
+/// <summary>Phân loại thiết bị CNTT.</summary>
 public enum AssetType
 {
     Desktop = 1,
@@ -33,13 +46,23 @@ public enum AssetType
     Other = 6
 }
 
+/// <summary>Trạng thái bản ghi bàn giao thiết bị.</summary>
 public enum AssignmentStatus
 {
-    Active = 1,    // Đang sử dụng
-    Returned = 2,  // Đã trả lại
-    Revoked = 3    // Bị thu hồi
+    /// <summary>Đang sử dụng.</summary>
+    Active = 1,
+
+    /// <summary>Nhân viên đã trả lại máy.</summary>
+    Returned = 2,
+
+    /// <summary>Admin đã thu hồi máy.</summary>
+    Revoked = 3
 }
 
+/// <summary>
+/// Trạng thái phiếu yêu cầu hỗ trợ (ITSM Ticket).
+/// Quy trình vận hành hiện hành đi qua: Open → InProgress → Resolved → Closed.
+/// </summary>
 public enum TicketStatus
 {
     Open = 1,
@@ -50,6 +73,7 @@ public enum TicketStatus
     Cancelled = 6
 }
 
+/// <summary>Mức độ ưu tiên của phiếu hỗ trợ.</summary>
 public enum TicketPriority
 {
     Low = 1,
@@ -58,6 +82,7 @@ public enum TicketPriority
     Critical = 4
 }
 
+/// <summary>Danh mục phân loại sự cố của phiếu hỗ trợ.</summary>
 public enum TicketCategory
 {
     Hardware = 1,
@@ -68,6 +93,9 @@ public enum TicketCategory
     Other = 6
 }
 
+/// <summary>
+/// Máy trạng thái khóa bảo mật và mã hóa dữ liệu hai chiều của máy mô phỏng.
+/// </summary>
 public enum MachineLockState
 {
     Unlocked = 0,

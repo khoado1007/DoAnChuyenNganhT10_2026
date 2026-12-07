@@ -4,11 +4,13 @@ using ITManagement.Domain.Enums;
 namespace ITManagement.Domain.Entities.Asset;
 
 /// <summary>
-/// Thiết bị CNTT (máy tính, laptop, printer...) trong hệ thống ITAM.
+/// Thiết bị CNTT (máy tính bàn, laptop, máy chủ, máy in...) được quản lý trong hệ thống ITAM.
 /// </summary>
 public class Asset : BaseEntity
 {
-    public string AssetCode { get; set; } = string.Empty;   // Mã tài sản, unique
+    /// <summary>Mã tài sản duy nhất trong hệ thống (ví dụ: <c>PC-001</c>).</summary>
+    public string AssetCode { get; set; } = string.Empty;
+
     public string Name { get; set; } = string.Empty;
     public AssetType Type { get; set; }
     public AssetStatus Status { get; set; } = AssetStatus.Available;
@@ -19,14 +21,23 @@ public class Asset : BaseEntity
     public decimal? PurchasePrice { get; set; }
     public string Location { get; set; } = string.Empty;
     public string Notes { get; set; } = string.Empty;
+
+    /// <summary>Trạng thái khóa bảo mật và mã hóa hai chiều dữ liệu nhân viên trên máy.</summary>
     public MachineLockState LockState { get; set; } = MachineLockState.Unlocked;
+
     public DateTime? LockedAt { get; set; }
     public Guid? LockedById { get; set; }
     public string? LockReason { get; set; }
+
+    /// <summary>Khóa dữ liệu DEK 256-bit của máy đã được bọc (wrap) bằng khóa chủ máy chủ.</summary>
     public string? WrappedKey { get; set; }
 
+    /// <summary>Cho biết máy đang khóa hoặc đang trong quá trình khóa/mở khóa.</summary>
     public bool IsLocked => LockState != MachineLockState.Unlocked;
 
-    // Navigation
+    /// <summary>Cho biết thiết bị thuộc nhóm hỗ trợ mô phỏng phiên làm việc (Desktop/Laptop/Server).</summary>
+    public bool IsSimulatable => Type.IsSimulatable();
+
+    /// <summary>Lịch sử bàn giao / thu hồi thiết bị.</summary>
     public ICollection<AssetAssignment> Assignments { get; set; } = [];
 }
