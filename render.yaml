@@ -17,7 +17,8 @@ services:
       - key: PasswordPolicy__ExpiryScanMinutes
         value: "0"
       - key: Database__InitializeOnStartup
-        value: "false"
+        value: "false" 
+        # có đụng j tới database thì sửa lại thành true
       - key: FileStorage__RootPath
         value: /app/storage
       - key: Simulation__StorageRoot
