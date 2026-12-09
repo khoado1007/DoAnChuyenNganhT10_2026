@@ -91,6 +91,7 @@ export const DEMO_FILE_AUDIT_ACTION: Record<string, string> = {
   move: 'ServerFileMove',
   delete: 'ServerFileDelete',
   restore: 'ServerFileRestore',
+  purge: 'ServerFilePurge',
 };
 
 /** Kho trạng thái trong bộ nhớ của phiên xem trước demo (tự đặt lại khi tải lại trang). */
@@ -382,14 +383,26 @@ export function createDemoState(): DemoState {
     revokedReason: null,
   }));
 
-  // Dữ liệu nhật ký thao tác file mẫu phục vụ trang AuditLogPage ở chế độ demo.
+  // Dữ liệu nhật ký kiểm toán mẫu phục vụ trang AuditLogPage ở chế độ demo.
   const auditLogs: AuditLogRow[] = [
+    {
+      id: 'demo-audit-0',
+      actorId: 'demo-admin',
+      actorName: 'Nguyễn Minh Quân',
+      action: 'AssetAssigned',
+      resourceId: 'pc-001',
+      targetLabel: 'PC-001 · Máy trạm phòng Sản phẩm',
+      details: 'Bàn giao cho khoa (Trần Đăng Khoa)',
+      createdAt: new Date(Date.now() - 1800000).toISOString(),
+    },
     {
       id: 'demo-audit-1',
       actorId: 'demo-khoa',
       actorName: 'Trần Đăng Khoa',
       action: 'ServerFileCreate',
       resourceId: 'f1000001-demo-audit',
+      targetLabel: 'bao_cao.docx · PC-001',
+      details: 'Máy trạm phòng Sản phẩm (Desktop)',
       createdAt: new Date(Date.now() - 3600000).toISOString(),
     },
     {
@@ -398,14 +411,18 @@ export function createDemoState(): DemoState {
       actorName: 'Nguyễn Hoài An',
       action: 'ServerFileWrite',
       resourceId: 's1000002-demo-audit',
+      targetLabel: 'notes.txt · PC-003',
+      details: 'Laptop phòng Kế toán (Desktop)',
       createdAt: new Date(Date.now() - 7200000).toISOString(),
     },
     {
       id: 'demo-audit-3',
-      actorId: null,
-      actorName: null,
-      action: 'ServerFileRename',
+      actorId: 'demo-admin',
+      actorName: 'Nguyễn Minh Quân',
+      action: 'ProfileQuotaUpdated',
       resourceId: 'p1000003-demo-audit',
+      targetLabel: 'khoa · Trần Đăng Khoa',
+      details: 'Hạn mức: 10 → 15 file',
       createdAt: new Date(Date.now() - 86400000).toISOString(),
     },
     {
@@ -414,6 +431,8 @@ export function createDemoState(): DemoState {
       actorName: 'Trần Đăng Khoa',
       action: 'ServerFileDelete',
       resourceId: 'f2000004-demo-audit',
+      targetLabel: 'nhap_cu.txt · PC-001',
+      details: 'Máy trạm phòng Sản phẩm (RecycleBin)',
       createdAt: new Date(Date.now() - 172800000).toISOString(),
     },
   ];

@@ -15,17 +15,11 @@ internal sealed class ServerProfileStorage(IOptionsMonitor<SimulationOptions> op
 {
     private const int StreamBufferSize = 81920;
 
-    /// <summary>Giới hạn dung lượng tối đa cho tệp gốc chưa mã hóa (8 MiB).</summary>
-    public const int MaxBytes = 8 * 1024 * 1024;
-
-    /// <summary>Giới hạn dung lượng tối đa cho blob đã mã hóa AES-256-GCM.</summary>
-    public const int MaxEncryptedBytes = MaxBytes + MachineCrypto.OverheadBytes;
+    /// <inheritdoc />
+    public int MaxPlaintextBytes => ProfileBlobLimits.MaxPlaintextBytes;
 
     /// <inheritdoc />
-    public int MaxPlaintextBytes => MaxBytes;
-
-    /// <inheritdoc />
-    public int MaxCiphertextBytes => MaxEncryptedBytes;
+    public int MaxCiphertextBytes => ProfileBlobLimits.MaxEncryptedBytes;
 
     private string Root => Path.GetFullPath(
         options.CurrentValue.StorageRoot
@@ -51,19 +45,15 @@ internal sealed class ServerProfileStorage(IOptionsMonitor<SimulationOptions> op
 
     private string ResolveBlobPath(Guid deviceId, Guid userId, Guid profileId, string key)
     {
-        if (!Guid.TryParseExact(key, "N", out _))
-        {
-            throw new SimulationException(409, "STORAGE_METADATA_INVALID", "Tham chiếu file không hợp lệ.");
-        }
-
-        var path = Path.Combine(ResolveProfileDirectory(deviceId, userId, profileId), key);
+        var validKey = ProfileBlobLimits.ValidateKey(key);
+        var path = Path.Combine(ResolveProfileDirectory(deviceId, userId, profileId), validKey);
         StoragePathGuard.RejectSimulationReparsePoint(path);
         return path;
     }
 
     /// <inheritdoc />
     public Task<string> WriteAsync(Guid deviceId, Guid userId, Guid profileId, byte[] bytes, CancellationToken ct) =>
-        WriteRawAsync(deviceId, userId, profileId, bytes, MaxBytes, ct);
+        WriteRawAsync(deviceId, userId, profileId, bytes, MaxPlaintextBytes, ct);
 
     /// <inheritdoc />
     public async Task<string> WriteRawAsync(
@@ -74,10 +64,7 @@ internal sealed class ServerProfileStorage(IOptionsMonitor<SimulationOptions> op
         int maxAllowedBytes,
         CancellationToken ct)
     {
-        if (bytes.Length > maxAllowedBytes)
-        {
-            throw new SimulationException(413, "FILE_TOO_LARGE", "File tối đa 8 MiB.");
-        }
+        ProfileBlobLimits.EnsureWithinLimit(bytes.Length, maxAllowedBytes);
 
         var key = Guid.NewGuid().ToString("N");
         var path = ResolveBlobPath(deviceId, userId, profileId, key);
@@ -102,7 +89,7 @@ internal sealed class ServerProfileStorage(IOptionsMonitor<SimulationOptions> op
 
     /// <inheritdoc />
     public Task<byte[]> ReadAsync(Guid deviceId, Guid userId, Guid profileId, string? key, CancellationToken ct) =>
-        ReadRawAsync(deviceId, userId, profileId, key, MaxBytes, ct);
+        ReadRawAsync(deviceId, userId, profileId, key, MaxPlaintextBytes, ct);
 
     /// <inheritdoc />
     public async Task<byte[]> ReadRawAsync(
@@ -113,12 +100,8 @@ internal sealed class ServerProfileStorage(IOptionsMonitor<SimulationOptions> op
         int maxAllowedBytes,
         CancellationToken ct)
     {
-        if (key is null)
-        {
-            throw new SimulationException(409, "FILE_NOT_ON_SERVER", "File cũ chưa được chuyển vào vùng lưu trữ server.");
-        }
-
-        var path = ResolveBlobPath(deviceId, userId, profileId, key);
+        var validKey = ProfileBlobLimits.ValidateKey(key);
+        var path = ResolveBlobPath(deviceId, userId, profileId, validKey);
         try
         {
             await using var stream = new FileStream(
@@ -129,10 +112,7 @@ internal sealed class ServerProfileStorage(IOptionsMonitor<SimulationOptions> op
                 StreamBufferSize,
                 FileOptions.Asynchronous);
 
-            if (stream.Length > maxAllowedBytes)
-            {
-                throw new SimulationException(413, "FILE_TOO_LARGE", "File tối đa 8 MiB.");
-            }
+            ProfileBlobLimits.EnsureWithinLimit(stream.Length, maxAllowedBytes);
 
             var bytes = new byte[checked((int)stream.Length)];
             await stream.ReadExactlyAsync(bytes, ct);
@@ -155,11 +135,12 @@ internal sealed class ServerProfileStorage(IOptionsMonitor<SimulationOptions> op
     }
 
     /// <inheritdoc />
-    public void DeleteIfExists(Guid deviceId, Guid userId, Guid profileId, string? key)
+    public Task DeleteIfExistsAsync(Guid deviceId, Guid userId, Guid profileId, string? key, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         if (key is null)
         {
-            return;
+            return Task.CompletedTask;
         }
 
         var path = ResolveBlobPath(deviceId, userId, profileId, key);
@@ -167,19 +148,28 @@ internal sealed class ServerProfileStorage(IOptionsMonitor<SimulationOptions> op
         {
             File.Delete(path);
         }
+
+        return Task.CompletedTask;
     }
 
     /// <inheritdoc />
-    public void PurgeUnreferenced(Guid deviceId, Guid userId, Guid profileId, IReadOnlySet<string> referencedKeys)
+    public Task PurgeUnreferencedAsync(
+        Guid deviceId,
+        Guid userId,
+        Guid profileId,
+        IReadOnlySet<string> referencedKeys,
+        CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         var directory = ResolveProfileDirectory(deviceId, userId, profileId);
         if (!Directory.Exists(directory))
         {
-            return;
+            return Task.CompletedTask;
         }
 
         foreach (var entry in Directory.EnumerateFiles(directory))
         {
+            ct.ThrowIfCancellationRequested();
             var name = Path.GetFileName(entry);
             if (!Guid.TryParseExact(name, "N", out _) || referencedKeys.Contains(name))
             {
@@ -192,5 +182,7 @@ internal sealed class ServerProfileStorage(IOptionsMonitor<SimulationOptions> op
                 File.Delete(safePath);
             }
         }
+
+        return Task.CompletedTask;
     }
 }

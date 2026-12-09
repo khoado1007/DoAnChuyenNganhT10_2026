@@ -37,11 +37,19 @@ public static class DatabaseInitializer
     private static async Task MigrateRelationalAsync(AppDbContext db, IConfiguration configuration)
     {
         var currentConn = db.Database.GetConnectionString();
-        var hasUnpooledOverride = !string.IsNullOrWhiteSpace(configuration["DATABASE_URL_UNPOOLED"]);
+        var directUrl = configuration["DATABASE_URL_UNPOOLED"];
+        var pooledUrl = configuration["DATABASE_URL"];
 
-        if (hasUnpooledOverride)
+        // Chỉ chuyển sang kết nối direct/unpooled khi AppDbContext hiện tại thực sự đang dùng chuỗi pooled DATABASE_URL
+        // (tránh migrate nhầm sang Neon khi test hoặc chạy cục bộ đã cấu hình rõ database riêng tại 127.0.0.1).
+        if (!string.IsNullOrWhiteSpace(directUrl)
+            && !string.IsNullOrWhiteSpace(pooledUrl)
+            && string.Equals(
+                NormalizeOrEmpty(currentConn),
+                NormalizeOrEmpty(pooledUrl),
+                StringComparison.Ordinal))
         {
-            var directConn = PostgresConnectionString.Resolve(configuration, preferDirect: true);
+            var directConn = PostgresConnectionString.Normalize(directUrl);
             if (!string.Equals(directConn, currentConn, StringComparison.Ordinal))
             {
                 var directOptions = new DbContextOptionsBuilder<AppDbContext>()
@@ -56,4 +64,9 @@ public static class DatabaseInitializer
 
         await db.Database.MigrateAsync();
     }
+
+    private static string NormalizeOrEmpty(string? connectionString) =>
+        string.IsNullOrWhiteSpace(connectionString)
+            ? string.Empty
+            : PostgresConnectionString.Normalize(connectionString);
 }

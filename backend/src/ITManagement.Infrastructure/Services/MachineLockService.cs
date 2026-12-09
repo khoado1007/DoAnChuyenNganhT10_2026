@@ -24,6 +24,7 @@ public sealed class MachineLockService(
     ICurrentUserService current,
     IMachineCrypto crypto,
     IServerProfileStorage storage,
+    IAuditRecorder auditRecorder,
     TimeProvider clock,
     IOptionsMonitor<SimulationOptions> options) : IMachineLockService
 {
@@ -260,6 +261,7 @@ public sealed class MachineLockService(
             var oldKey = group.Key;
             var newKey = await RewriteBlobAsync(assetId, profile, dek, oldKey, spec, ct);
 
+            var conflict = false;
             await using (var fileTx = await db.Database.BeginTransactionAsync(ct))
             {
                 var currentAsset = await db.LockAssetNoTrackingAsync(assetId, ct)
@@ -267,26 +269,33 @@ public sealed class MachineLockService(
 
                 if (currentAsset.LockState != spec.ExpectedTransitionState)
                 {
-                    storage.DeleteIfExists(assetId, profile.UserId, profile.Id, newKey);
-                    throw new SimulationException(409, "MACHINE_LOCK_CONFLICT", spec.ConflictMessage);
+                    conflict = true;
                 }
+                else
+                {
+                    var ids = group.Select(f => f.Id).ToArray();
+                    await db.ProfileFiles
+                        .Where(f => f.ProfileId == profile.Id
+                                    && ids.Contains(f.Id)
+                                    && f.Encrypted == sourceEncryptedFlag
+                                    && f.StorageKey == oldKey)
+                        .ExecuteUpdateAsync(s => s
+                            .SetProperty(x => x.StorageKey, newKey)
+                            .SetProperty(x => x.Encrypted, spec.Encrypting), ct);
 
-                var ids = group.Select(f => f.Id).ToArray();
-                await db.ProfileFiles
-                    .Where(f => f.ProfileId == profile.Id
-                                && ids.Contains(f.Id)
-                                && f.Encrypted == sourceEncryptedFlag
-                                && f.StorageKey == oldKey)
-                    .ExecuteUpdateAsync(s => s
-                        .SetProperty(x => x.StorageKey, newKey)
-                        .SetProperty(x => x.Encrypted, spec.Encrypting), ct);
+                    await fileTx.CommitAsync(ct);
+                }
+            }
 
-                await fileTx.CommitAsync(ct);
+            if (conflict)
+            {
+                await storage.DeleteIfExistsAsync(assetId, profile.UserId, profile.Id, newKey, CancellationToken.None);
+                throw new SimulationException(409, "MACHINE_LOCK_CONFLICT", spec.ConflictMessage);
             }
 
             if (!await db.ProfileFiles.AnyAsync(f => f.ProfileId == profile.Id && f.StorageKey == oldKey, ct))
             {
-                storage.DeleteIfExists(assetId, profile.UserId, profile.Id, oldKey);
+                await storage.DeleteIfExistsAsync(assetId, profile.UserId, profile.Id, oldKey, ct);
             }
         }
 
@@ -297,7 +306,7 @@ public sealed class MachineLockService(
             .ToListAsync(ct))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        storage.PurgeUnreferenced(assetId, profile.UserId, profile.Id, referenced);
+        await storage.PurgeUnreferencedAsync(assetId, profile.UserId, profile.Id, referenced, ct);
     }
 
     private async Task<string> RewriteBlobAsync(
@@ -347,13 +356,13 @@ public sealed class MachineLockService(
             var now = Now;
             asset.LockState = MachineLockState.Locked;
             asset.UpdatedAt = now;
-            db.AppAuditEvents.Add(new AppAuditEvent
-            {
-                ActorId = adminId,
-                Action = "MachineLocked",
-                ResourceId = assetId,
-                CreatedAt = now
-            });
+            auditRecorder.Record(
+                adminId,
+                AuditActions.MachineLocked,
+                assetId,
+                $"{asset.AssetCode} · {asset.Name}",
+                asset.LockReason,
+                now);
             await db.SaveChangesAsync(ct);
         }
 
@@ -370,19 +379,20 @@ public sealed class MachineLockService(
         if (asset.LockState == MachineLockState.Unlocking)
         {
             var now = Now;
+            var previousReason = asset.LockReason;
             asset.LockState = MachineLockState.Unlocked;
             asset.LockedAt = null;
             asset.LockedById = null;
             asset.LockReason = null;
             asset.WrappedKey = null;
             asset.UpdatedAt = now;
-            db.AppAuditEvents.Add(new AppAuditEvent
-            {
-                ActorId = adminId,
-                Action = "MachineUnlocked",
-                ResourceId = assetId,
-                CreatedAt = now
-            });
+            auditRecorder.Record(
+                adminId,
+                AuditActions.MachineUnlocked,
+                assetId,
+                $"{asset.AssetCode} · {asset.Name}",
+                string.IsNullOrWhiteSpace(previousReason) ? null : $"Gỡ khóa (lý do trước: {previousReason})",
+                now);
             await db.SaveChangesAsync(ct);
         }
 

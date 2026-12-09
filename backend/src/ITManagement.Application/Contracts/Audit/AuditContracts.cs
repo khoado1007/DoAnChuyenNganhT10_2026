@@ -7,7 +7,9 @@ public sealed record AuditEventResponse(
     string? ActorName,
     string Action,
     Guid ResourceId,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    string? TargetLabel = null,
+    string? Details = null);
 
 /// <summary>Tham số lọc và phân trang nhật ký kiểm toán.</summary>
 public sealed record AuditLogQuery(

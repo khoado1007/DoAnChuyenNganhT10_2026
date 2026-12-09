@@ -121,28 +121,36 @@ export function useAuthSession(path: string, navigate: NavigateFn) {
   }, [attempt, navigate]);
 
   // Giữ đúng cổng đăng nhập theo URL hiện tại sau khi kết thúc phiên.
-  const logout = useCallback(async () => {
-    const saved = deviceSessions.read();
-    if (saved && getToken()) {
-      try {
-        await endMachineSession(saved);
-      } catch (cause) {
-        if (!(cause instanceof ApiError && [401, 403, 423].includes(cause.status))) {
-          setError('Chưa thể đăng xuất máy. Vui lòng thử lại.');
-          return;
+  // Khi máy chủ không phản hồi (status 0 / 408) hoặc người dùng buộc thoát từ màn hình lỗi, vẫn dọn phiên cục bộ để không bị kẹt.
+  const logout = useCallback(
+    async (forceLocal = false) => {
+      const saved = deviceSessions.read();
+      if (saved && getToken()) {
+        try {
+          await endMachineSession(saved);
+        } catch (cause) {
+          const ignorable =
+            forceLocal ||
+            !(cause instanceof ApiError) ||
+            [0, 401, 403, 408, 423].includes(cause.status);
+          if (!ignorable) {
+            setError('Chưa thể đăng xuất máy. Vui lòng thử lại.');
+            return;
+          }
         }
       }
-    }
-    clearSession();
-    setUser(null);
-    setError('');
-    const target = saved
-      ? `/machines/${saved.deviceId}/login`
-      : isAdminPath(path)
-        ? '/admin'
-        : anonymousLandingPath;
-    navigate(target, true);
-  }, [navigate, path]);
+      clearSession();
+      setUser(null);
+      setError('');
+      const target = saved
+        ? `/machines/${saved.deviceId}/login`
+        : isAdminPath(path)
+          ? '/admin'
+          : anonymousLandingPath;
+      navigate(target, true);
+    },
+    [navigate, path],
+  );
 
   const retry = useCallback(() => {
     setAttempt(value => value + 1);

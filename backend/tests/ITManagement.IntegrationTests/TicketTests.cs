@@ -108,6 +108,21 @@ public sealed class TicketTests(ServerApiFactory factory) : IClassFixture<Server
         var detail = await Data(await admin.GetAsync($"/api/tickets/{ticketId}"));
         Assert.Equal(assetId, detail.GetProperty("assetId").GetGuid());
         Assert.Equal(code, detail.GetProperty("assetCode").GetString());
+
+        // Không được gắn thiết bị đã ngừng sử dụng (Retired) vào ticket mới.
+        var retiredCode = "RET-" + Guid.NewGuid().ToString("N")[..8];
+        var retired = await Data(await admin.PostAsJsonAsync("/api/assets", new { assetCode = retiredCode, name = "Máy cũ", type = "Desktop" }));
+        var retiredId = retired.GetProperty("id").GetGuid();
+        await Data(await admin.PutAsJsonAsync($"/api/assets/{retiredId}", new { name = "Máy cũ", type = "Desktop", status = "Retired" }));
+        var rejectedRetired = await employeeClient.PostAsJsonAsync("/api/tickets", new
+        {
+            title = "Gắn máy đã thanh lý",
+            description = "Thiết bị này đã ngừng sử dụng không được gắn ticket.",
+            category = "Hardware",
+            priority = "Low",
+            assetId = retiredId
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, rejectedRetired.StatusCode);
     }
 
     private async Task<JsonElement> CreateTicketOrFail(HttpClient client, string title, string token,
@@ -195,6 +210,8 @@ public sealed class TicketTests(ServerApiFactory factory) : IClassFixture<Server
         Assert.Equal("Closed", closed.GetProperty("status").GetString());
         Assert.Equal(3, closed.GetProperty("history").GetArrayLength());
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PatchAsJsonAsync($"/api/tickets/{id}/status", new { status = "InProgress" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PatchAsJsonAsync($"/api/tickets/{id}/assign", new { assignedToUserId = (Guid?)null })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync($"/api/tickets/{id}/comments", new { content = "Bình luận sau khi đóng" })).StatusCode);
 
         var list = await Data(await admin.GetAsync($"/api/tickets?search=FLOW&pageSize=20"));
         var row = list.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("id").GetGuid() == id);

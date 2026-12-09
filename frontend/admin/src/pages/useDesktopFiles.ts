@@ -132,7 +132,9 @@ export function useDesktopFiles(
       setProfile(snapshot);
       setAction(null);
       if (operation.kind === 'delete') setDeleted(operation.fileId);
-      if (operation.kind === 'restore') setDeleted(null);
+      if (operation.kind === 'restore' || (operation.kind === 'purge' && deleted === operation.fileId)) {
+        setDeleted(null);
+      }
 
       if (operation.kind === 'read' && snapshot.contentBase64 != null) {
         presentContent(snapshot.contentBase64, selected?.name ?? 'document');
@@ -141,10 +143,10 @@ export function useDesktopFiles(
       }
     } catch (cause) {
       if (signal.aborted) return;
-      // Chỉ giữ lại `requestId` khi kết quả ở server chưa chắc chắn (rớt mạng, 408, 429, 502/503/504).
+      // Chỉ giữ lại `requestId` khi kết quả ở server chưa chắc chắn (rớt mạng, 0, 408, 429, 502/503/504).
       const uncertain =
         cause instanceof TypeError ||
-        (cause instanceof ApiError && [408, 429, 502, 503, 504].includes(cause.status));
+        (cause instanceof ApiError && [0, 408, 429, 502, 503, 504].includes(cause.status));
       if (key && !uncertain) {
         retryIds.current.delete(key);
       }

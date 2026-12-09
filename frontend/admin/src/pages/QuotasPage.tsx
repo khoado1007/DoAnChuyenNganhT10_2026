@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ReloadOutlined, SaveOutlined } from '@ant-design/icons';
 import { Alert, Button, InputNumber, Popconfirm, Space, Table, Tag } from 'antd';
 import {
   getReconciliationHistory,
@@ -6,6 +7,7 @@ import {
   reconcileProfile,
   updateProfileQuota,
 } from '../api/quotas';
+import PageHeader from '../components/PageHeader';
 import { PENDING_STATE_LABELS, STORAGE_BACKEND_LABELS } from '../constants/files';
 import { isDemoMode } from '../demo/mode';
 import { useAsyncData } from '../hooks/useAsyncData';
@@ -67,7 +69,7 @@ export default function QuotasPage() {
     setNotice('');
     try {
       await updateProfileQuota(row.profileId, row.maxFiles);
-      setNotice('Đã lưu quota.');
+      setNotice(`Đã cập nhật hạn mức quota cho ${row.username}.`);
       reload();
     } catch (cause) {
       setError(getErrorMessage(cause, 'Không lưu được quota.'));
@@ -124,117 +126,188 @@ export default function QuotasPage() {
   }
 
   const hasLegacyAgent = rows.some(row => row.storageBackend === 'Agent');
+  const grouped = groupByAccount(rows);
 
   return (
     <main className="page-content">
-      <h1>Quota theo tài khoản</h1>
-      {error && <Alert type="error" showIcon message={error} />}
-      {notice && <Alert type="success" showIcon message={notice} />}
-      <p>
-        Mặc định mỗi tài khoản được lưu tổng cộng 10 file trên tất cả máy. File trong thùng rác và
-        phần mềm do Admin thêm được miễn quota.
-      </p>
+      <PageHeader
+        eyebrow="QUẢN TRỊ"
+        title="Quota theo tài khoản"
+        description="Mặc định mỗi tài khoản được lưu tối đa 10 file trên tất cả máy. File trong thùng rác và phần mềm do Admin thêm được miễn quota."
+        actions={
+          <Button
+            icon={<ReloadOutlined />}
+            disabled={busy || loading}
+            onClick={() => {
+              setError('');
+              reload();
+            }}
+          >
+            Làm mới
+          </Button>
+        }
+      />
+
+      {error && (
+        <Alert
+          type="error"
+          showIcon
+          message={error}
+          action={<Button onClick={reload}>Thử lại</Button>}
+          style={{ marginBottom: 16 }}
+        />
+      )}
+      {notice && (
+        <Alert
+          type="success"
+          showIcon
+          closable
+          onClose={() => setNotice('')}
+          message={notice}
+          style={{ marginBottom: 16 }}
+        />
+      )}
       {hasLegacyAgent && (
-        <p>
-          Chỉ profile Agent cũ có đối soát và nhật ký: Agent kiểm tra metadata file khi thao tác bị
-          gián đoạn, không xóa hoặc đọc nội dung tài liệu.
-        </p>
+        <Alert
+          type="info"
+          showIcon
+          message="Chỉ profile Agent cũ có đối soát và nhật ký: Agent kiểm tra metadata file khi thao tác bị gián đoạn, không xóa hoặc đọc nội dung tài liệu."
+          style={{ marginBottom: 16 }}
+        />
       )}
       {isDemoMode && hasLegacyAgent && (
-        <Alert type="info" message="Đối soát và nhật ký không khả dụng trong chế độ minh họa." />
+        <Alert
+          type="warning"
+          showIcon
+          message="Đối soát và nhật ký không khả dụng trong chế độ minh họa."
+          style={{ marginBottom: 16 }}
+        />
       )}
-      <Button
-        disabled={busy || loading}
-        onClick={() => {
-          setError('');
-          reload();
-        }}
-        style={{ marginBottom: 16 }}
-      >
-        Làm mới
-      </Button>
 
-      <Table<AccountQuota>
-        scroll={{ x: 850 }}
-        rowKey="username"
-        dataSource={groupByAccount(rows)}
-        loading={loading}
-        columns={[
-          { title: 'Tài khoản', dataIndex: 'username' },
-          {
-            title: 'File theo máy',
-            render: (_, account) =>
-              account.profiles.map(profile => (
-                <div key={profile.profileId}>
-                  {profile.deviceName} · {profile.usedFiles} file{' '}
-                  <Tag>
-                    {profile.storageBackend
-                      ? STORAGE_BACKEND_LABELS[profile.storageBackend]
-                      : 'Chưa khai báo'}
-                  </Tag>
-                  {profile.storageBackend === 'Agent' && (
-                    <Space wrap>
-                      {profile.pendingState && (
-                        <Tag color="orange">
-                          {PENDING_STATE_LABELS[profile.pendingState] ?? 'Đang xử lý'}
-                        </Tag>
+      <div className="surface-card">
+        <Table<AccountQuota>
+          scroll={{ x: 880 }}
+          rowKey="username"
+          dataSource={grouped}
+          loading={loading}
+          pagination={{
+            pageSize: 10,
+            showSizeChanger: false,
+            showTotal: total => `${total} tài khoản`,
+          }}
+          locale={{ emptyText: 'Chưa có profile nào được khởi tạo.' }}
+          columns={[
+            {
+              title: 'Tài khoản',
+              dataIndex: 'username',
+              width: 160,
+              render: (value: string) => <span className="mono-code">{value}</span>,
+            },
+            {
+              title: 'File theo máy',
+              render: (_, account) => (
+                <Space direction="vertical" size={6}>
+                  {account.profiles.map(profile => (
+                    <Space key={profile.profileId} wrap size={6}>
+                      <strong>{profile.deviceName}</strong>
+                      <span className="tabular-nums">· {profile.usedFiles} file</span>
+                      <Tag>
+                        {profile.storageBackend
+                          ? STORAGE_BACKEND_LABELS[profile.storageBackend]
+                          : 'Chưa khai báo'}
+                      </Tag>
+                      {profile.storageBackend === 'Agent' && (
+                        <>
+                          {profile.pendingState && (
+                            <Tag color="orange">
+                              {PENDING_STATE_LABELS[profile.pendingState] ?? 'Đang xử lý'}
+                            </Tag>
+                          )}
+                          <Popconfirm
+                            title={`Đối soát file trên ${profile.deviceName}?`}
+                            okText="Yêu cầu đối soát"
+                            cancelText="Hủy"
+                            onConfirm={() => void reconcile(profile)}
+                            disabled={busy || loading || isDemoMode || !profile.pendingState}
+                          >
+                            <Button
+                              size="small"
+                              disabled={busy || loading || isDemoMode || !profile.pendingState}
+                            >
+                              Đối soát
+                            </Button>
+                          </Popconfirm>
+                          <Button
+                            size="small"
+                            disabled={busy || loading || isDemoMode}
+                            onClick={() => void showHistory(profile)}
+                          >
+                            Nhật ký
+                          </Button>
+                        </>
                       )}
-                      <Popconfirm
-                        title={`Đối soát file trên ${profile.deviceName}?`}
-                        okText="Yêu cầu đối soát"
-                        cancelText="Hủy"
-                        onConfirm={() => void reconcile(profile)}
-                        disabled={busy || loading || isDemoMode || !profile.pendingState}
-                      >
-                        <Button disabled={busy || loading || isDemoMode || !profile.pendingState}>
-                          Đối soát
-                        </Button>
-                      </Popconfirm>
-                      <Button
-                        disabled={busy || loading || isDemoMode}
-                        onClick={() => void showHistory(profile)}
-                      >
-                        Nhật ký đối soát
-                      </Button>
                     </Space>
-                  )}
-                </div>
-              )),
-          },
-          { title: 'Tổng đã dùng', dataIndex: 'used' },
-          { title: 'Giữ chỗ', dataIndex: 'reserved' },
-          {
-            title: 'Giới hạn tài khoản',
-            render: (_, account) => (
-              <InputNumber
-                aria-label={`Quota ${account.username}`}
-                min={0}
-                max={10000}
-                precision={0}
-                value={account.profiles[0].maxFiles}
-                disabled={busy || loading}
-                onChange={value => {
-                  if (value !== null) {
-                    setRows(previous =>
-                      previous.map(item =>
-                        item.username === account.username ? { ...item, maxFiles: value } : item,
-                      ),
-                    );
-                  }
-                }}
-              />
-            ),
-          },
-          {
-            title: 'Thao tác',
-            render: (_, account) => (
-              <Button disabled={busy || loading} onClick={() => void save(account.profiles[0])}>
-                Lưu quota
-              </Button>
-            ),
-          },
-        ]}
-      />
+                  ))}
+                </Space>
+              ),
+            },
+            {
+              title: 'Đã dùng',
+              dataIndex: 'used',
+              width: 100,
+              align: 'right',
+              render: (value: number) => <strong className="tabular-nums">{value}</strong>,
+            },
+            {
+              title: 'Giữ chỗ',
+              dataIndex: 'reserved',
+              width: 100,
+              align: 'right',
+              render: (value: number) => <span className="tabular-nums">{value}</span>,
+            },
+            {
+              title: 'Giới hạn tài khoản',
+              width: 160,
+              render: (_, account) => (
+                <InputNumber
+                  aria-label={`Quota ${account.username}`}
+                  min={0}
+                  max={10000}
+                  precision={0}
+                  value={account.profiles[0].maxFiles}
+                  disabled={busy || loading}
+                  onChange={value => {
+                    if (value !== null) {
+                      setRows(previous =>
+                        previous.map(item =>
+                          item.username === account.username ? { ...item, maxFiles: value } : item,
+                        ),
+                      );
+                    }
+                  }}
+                />
+              ),
+            },
+            {
+              title: 'Thao tác',
+              width: 130,
+              align: 'right',
+              render: (_, account) => (
+                <Button
+                  size="small"
+                  type="primary"
+                  ghost
+                  icon={<SaveOutlined />}
+                  disabled={busy || loading}
+                  onClick={() => void save(account.profiles[0])}
+                >
+                  Lưu quota
+                </Button>
+              ),
+            },
+          ]}
+        />
+      </div>
 
       <ReconciliationHistoryModal title={historyTitle} rows={history} onClose={closeHistory} />
     </main>

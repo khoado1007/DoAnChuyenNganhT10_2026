@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import { ConfigProvider } from 'antd';
+import { App as AntApp, ConfigProvider } from 'antd';
 import viVN from 'antd/locale/vi_VN';
 import '@fontsource/be-vietnam-pro/400.css';
 import '@fontsource/be-vietnam-pro/500.css';
@@ -17,7 +17,7 @@ if (isDemoMode) {
   document.body.classList.add('demo-mode');
 }
 
-/** Khởi tạo ứng dụng React với locale tiếng Việt và bộ token chủ đề Ant Design của IT Desk. */
+/** Khởi tạo ứng dụng React với locale tiếng Việt và hệ token giao diện nhất quán của IT Desk. */
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ConfigProvider
@@ -25,31 +25,66 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       theme={{
         token: {
           colorPrimary: '#0047AB',
-          colorInfo: '#1F6FEB',
-          colorSuccess: '#18794e',
-          colorWarning: '#9a6700',
-          colorError: '#b42318',
-          colorText: '#1B2A4A',
-          colorTextSecondary: '#627181',
-          colorBorder: '#DDE3E8',
-          colorBgLayout: '#FFFFFF',
-          colorBgContainer: '#ffffff',
+          colorInfo: '#0369A1',
+          colorSuccess: '#15803D',
+          colorWarning: '#B45309',
+          colorError: '#B91C1C',
+          colorText: '#0F172A',
+          colorTextSecondary: '#475569',
+          colorTextTertiary: '#64748B',
+          colorBorder: '#CBD5E1',
+          colorBorderSecondary: '#E2E8F0',
+          colorBgLayout: '#F4F6F9',
+          colorBgContainer: '#FFFFFF',
+          colorBgElevated: '#FFFFFF',
           borderRadius: 8,
-          controlHeight: 40,
-          fontFamily: '"Be Vietnam Pro", "Segoe UI", Arial, sans-serif',
+          borderRadiusLG: 12,
+          controlHeight: 38,
+          fontFamily: '"Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, sans-serif',
           fontSize: 14,
         },
         components: {
-          Button: { primaryShadow: 'none', defaultShadow: 'none' },
-          Table: { headerBg: '#f7f9fb', rowHoverBg: '#f7f9fb' },
-          Menu: { itemSelectedBg: '#EAF3FC', itemSelectedColor: '#0047AB' },
+          Button: {
+            primaryShadow: 'none',
+            defaultShadow: 'none',
+            fontWeight: 500,
+          },
+          Card: {
+            borderRadiusLG: 12,
+            headerBg: 'transparent',
+            headerFontSize: 15,
+          },
+          Table: {
+            headerBg: '#F8FAFC',
+            headerColor: '#475569',
+            rowHoverBg: '#F8FAFC',
+            borderColor: '#EEF2F6',
+            headerSplitColor: 'transparent',
+          },
+          Menu: {
+            itemSelectedBg: '#EFF6FF',
+            itemSelectedColor: '#0047AB',
+          },
+          Modal: {
+            borderRadiusLG: 12,
+          },
+          Tabs: {
+            itemColor: '#475569',
+            itemSelectedColor: '#0047AB',
+            inkBarColor: '#0047AB',
+          },
+          Tag: {
+            borderRadiusSM: 6,
+          },
         },
       }}
     >
-      <DemoBanner />
-      <PageBoundary>
-        <App />
-      </PageBoundary>
+      <AntApp>
+        <DemoBanner />
+        <PageBoundary>
+          <App />
+        </PageBoundary>
+      </AntApp>
     </ConfigProvider>
   </React.StrictMode>,
 );

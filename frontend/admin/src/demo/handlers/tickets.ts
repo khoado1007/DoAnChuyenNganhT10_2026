@@ -104,6 +104,9 @@ export function handleTickets(state: DemoState, ctx: DemoRequestContext): Respon
     if (requestedAssetId && !linkedAsset) {
       return fail('Thiết bị liên quan không tồn tại.', 400);
     }
+    if (linkedAsset && ['Retired', 'Disabled'].includes(linkedAsset.status)) {
+      return fail('Không thể gắn thiết bị đã ngừng sử dụng hoặc bị vô hiệu hóa vào yêu cầu hỗ trợ.', 400);
+    }
 
     const ticket: DemoTicket = {
       id: demoUid(),
@@ -145,6 +148,9 @@ export function handleTickets(state: DemoState, ctx: DemoRequestContext): Respon
     }
 
     if (action === 'comments' && ctx.method === 'POST') {
+      if (ticket.status === 'Closed') {
+        return fail('Yêu cầu hỗ trợ đã đóng; không thể bình luận thêm.', 400);
+      }
       const content = String(ctx.body.content ?? '').trim();
       if (!content) {
         return fail('Nội dung bình luận không được để trống.');
@@ -167,6 +173,9 @@ export function handleTickets(state: DemoState, ctx: DemoRequestContext): Respon
     if (action === 'assign' && ctx.method === 'PATCH') {
       if (actor.role !== 'Admin') {
         return fail('Chỉ quản trị viên được phân công yêu cầu hỗ trợ.', 403);
+      }
+      if (ticket.status === 'Closed') {
+        return fail('Yêu cầu hỗ trợ đã đóng; không thể thay đổi phân công.', 400);
       }
       const noteText = typeof ctx.body.note === 'string' && ctx.body.note ? ` Ghi chú: ${ctx.body.note}` : '';
       if (ctx.body.assignedToUserId) {

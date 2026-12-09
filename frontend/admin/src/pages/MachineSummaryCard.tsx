@@ -1,3 +1,4 @@
+import { ReloadOutlined } from '@ant-design/icons';
 import { Button, Card, Progress, Tag } from 'antd';
 import { displayDate, displayValue } from '../constants/machine-information';
 import type { DeviceSession } from '../types/machine';
@@ -29,17 +30,27 @@ export default function MachineSummaryCard({
       className="machine-summary"
       title="Máy đang sử dụng"
       extra={
-        <Button loading={loading} disabled={refreshDisabled} onClick={onRefresh}>
+        <Button
+          icon={<ReloadOutlined />}
+          loading={loading}
+          disabled={refreshDisabled}
+          onClick={onRefresh}
+        >
           Làm mới thông tin
         </Button>
       }
       style={{ marginBottom: 16 }}
     >
-      <strong>{session.deviceName}</strong> <Tag color="blue">Mô phỏng</Tag>
-      <p>
-        {session.domainId} · {displayValue(information?.assetCode)}
+      <div className="machine-summary-header">
+        <strong>{session.deviceName}</strong>
+        <Tag color="blue">Mô phỏng</Tag>
+        {information?.assetCode && <span className="mono-code">{information.assetCode}</span>}
+      </div>
+      <p className="machine-summary-sub">Tài khoản phiên: {session.domainId}</p>
+      <p className="machine-summary-note">
+        Cấu hình do quản trị khai báo; không phản ánh trạng thái online của máy thật.
       </p>
-      <p>Cấu hình do quản trị khai báo; không phản ánh trạng thái online của máy thật.</p>
+
       <div className="machine-summary-grid">
         <section className="machine-summary-metric">
           <span>Ổ đĩa còn trống / tổng</span>
@@ -52,8 +63,10 @@ export default function MachineSummaryCard({
             <Progress
               percent={Math.round((information!.diskFreeGb! / information!.diskTotalGb!) * 100)}
               showInfo={false}
-              strokeColor="#286b94"
+              size="small"
+              strokeColor="#0047AB"
               aria-label="Tỷ lệ dung lượng ổ đĩa còn trống"
+              style={{ marginTop: 6 }}
             />
           )}
         </section>

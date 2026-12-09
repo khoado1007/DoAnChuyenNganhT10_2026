@@ -8,17 +8,18 @@ using Microsoft.EntityFrameworkCore;
 namespace ITManagement.Infrastructure.Services;
 
 /// <summary>
-/// Tra cứu nhật ký thao tác tệp (7 sự kiện ghi/xóa/khôi phục) và metadata tệp trên các máy dành cho Admin.
+/// Tra cứu nhật ký kiểm toán tập trung (thao tác tệp, khóa máy và sự kiện quản trị) và metadata tệp dành cho Admin.
+/// Kết hợp ảnh chụp bất biến (<c>TargetLabel</c>, <c>Details</c>) với <see cref="IAuditTargetResolver"/> cho dữ liệu lịch sử cũ.
 /// Tuyệt đối không trả về nội dung tệp hay token bí mật.
 /// </summary>
-public sealed class AuditService(AppDbContext db) : IAuditService
+internal sealed class AuditService(AppDbContext db, IAuditTargetResolver targetResolver) : IAuditService
 {
-    private static readonly string[] FileActionKeys =
-        AuditActions.ServerFileActions.Select(action => action.ToLowerInvariant()).ToArray();
+    private static readonly string[] VisibleActionKeys =
+        AuditActions.VisibleAuditActions.Select(action => action.ToLowerInvariant()).ToArray();
 
     /// <summary>Chuẩn hóa tên sự kiện lịch sử cũ (ví dụ <c>ServerFilecreate</c>) về tên PascalCase chuẩn.</summary>
     private static string CanonicalAction(string action) =>
-        AuditActions.ServerFileActions.FirstOrDefault(
+        AuditActions.VisibleAuditActions.FirstOrDefault(
             known => string.Equals(known, action, StringComparison.OrdinalIgnoreCase)) ?? action;
 
     /// <inheritdoc />
@@ -27,9 +28,9 @@ public sealed class AuditService(AppDbContext db) : IAuditService
         var page = Math.Max(1, query.Page);
         var pageSize = Math.Clamp(query.PageSize, 1, 200);
 
-        // Chỉ trả về 7 sự kiện thao tác tệp; so sánh chữ thường để khớp dữ liệu lịch sử cũ.
+        // Trả về các sự kiện thao tác tệp và quản trị/bảo mật; so sánh chữ thường để khớp dữ liệu lịch sử cũ.
         var filtered = db.AppAuditEvents.AsNoTracking()
-            .Where(e => FileActionKeys.Contains(e.Action.ToLower()));
+            .Where(e => VisibleActionKeys.Contains(e.Action.ToLower()));
 
         if (query.From.HasValue)
         {
@@ -55,6 +56,7 @@ public sealed class AuditService(AppDbContext db) : IAuditService
         var total = await filtered.CountAsync(ct);
         var items = await filtered
             .OrderByDescending(e => e.CreatedAt)
+            .ThenByDescending(e => e.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(ct);
@@ -65,17 +67,30 @@ public sealed class AuditService(AppDbContext db) : IAuditService
             .Distinct()
             .ToList();
 
-        var actors = await db.AppUsers.AsNoTracking()
+        var actors = await db.AppUsers.IgnoreQueryFilters().AsNoTracking()
             .Where(u => actorIds.Contains(u.Id))
             .ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
 
-        var responses = items.Select(e => new AuditEventResponse(
-            e.Id,
-            e.ActorId,
-            e.ActorId.HasValue && actors.TryGetValue(e.ActorId.Value, out var name) ? name : null,
-            CanonicalAction(e.Action),
-            e.ResourceId,
-            e.CreatedAt.EnsureUtc())).ToList();
+        var canonicalEvents = items
+            .Select(e => (Event: e, CanonicalAction: CanonicalAction(e.Action)))
+            .ToList();
+
+        var resolvedTargets = await targetResolver.ResolveMissingAsync(canonicalEvents, ct);
+
+        var responses = canonicalEvents.Select(item =>
+        {
+            var e = item.Event;
+            var fallback = resolvedTargets.GetValueOrDefault(e.Id);
+            return new AuditEventResponse(
+                e.Id,
+                e.ActorId,
+                e.ActorId.HasValue && actors.TryGetValue(e.ActorId.Value, out var name) ? name : null,
+                item.CanonicalAction,
+                e.ResourceId,
+                e.CreatedAt.EnsureUtc(),
+                e.TargetLabel ?? fallback?.TargetLabel,
+                e.Details ?? fallback?.Details);
+        }).ToList();
 
         return PagedResult<AuditEventResponse>.Create(responses, page, pageSize, total);
     }

@@ -24,9 +24,9 @@ public interface IServerProfileStorage
     /// <summary>Đọc toàn bộ nội dung blob theo ngưỡng dung lượng chỉ định (phục vụ giải mã).</summary>
     Task<byte[]> ReadRawAsync(Guid deviceId, Guid userId, Guid profileId, string? key, int maxAllowedBytes, CancellationToken ct);
 
-    /// <summary>Xóa blob khỏi đĩa nếu tồn tại.</summary>
-    void DeleteIfExists(Guid deviceId, Guid userId, Guid profileId, string? key);
+    /// <summary>Xóa blob khỏi kho lưu trữ nếu tồn tại.</summary>
+    Task DeleteIfExistsAsync(Guid deviceId, Guid userId, Guid profileId, string? key, CancellationToken ct = default);
 
-    /// <summary>Dọn các blob mồ côi trong thư mục hồ sơ không còn nằm trong tập <paramref name="referencedKeys"/>.</summary>
-    void PurgeUnreferenced(Guid deviceId, Guid userId, Guid profileId, IReadOnlySet<string> referencedKeys);
+    /// <summary>Dọn các blob mồ côi trong phạm vi hồ sơ không còn nằm trong tập <paramref name="referencedKeys"/>.</summary>
+    Task PurgeUnreferencedAsync(Guid deviceId, Guid userId, Guid profileId, IReadOnlySet<string> referencedKeys, CancellationToken ct = default);
 }

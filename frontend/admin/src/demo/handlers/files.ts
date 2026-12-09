@@ -1,7 +1,7 @@
 import type { UserResponse } from '../../types/auth';
 import {
-  ALLOWED_UPLOAD_EXT_REGEX,
   EDITABLE_TEXT_EXT_REGEX,
+  isAllowedUploadFile,
   MAX_UPLOAD_FILE_BYTES,
 } from '../../utils/files';
 import { fail, ok } from '../http';
@@ -23,7 +23,7 @@ function isValidDemoFileName(name: string): boolean {
     !INVALID_FILENAME_CHARS_REGEX.test(name) &&
     name !== '..' &&
     !/[. ]$/.test(name) &&
-    ALLOWED_UPLOAD_EXT_REGEX.test(name)
+    isAllowedUploadFile(name)
   );
 }
 
@@ -67,7 +67,11 @@ export function handleProfileFileOperation(
     );
   const content = String(body.contentBase64 ?? '');
 
-  if (!['Desktop', 'Documents'].includes(folder) && !(kind === 'list' && folder === 'RecycleBin')) {
+  if (
+    !['Desktop', 'Documents'].includes(folder) &&
+    !(kind === 'list' && folder === 'RecycleBin') &&
+    kind !== 'purge'
+  ) {
     return fail('Thư mục không hợp lệ.');
   }
 
@@ -146,10 +150,17 @@ export function handleProfileFileOperation(
       profile.files.push({ ...file!, fileId: copyId, name, folder });
       break;
     }
-    case 'delete':
+    case 'delete': {
+      const trashCount = state.profiles
+        .filter(item => item.userId === actor.id)
+        .reduce((sum, item) => sum + item.trash.length, 0);
+      if (actor.role === 'Employee' && trashCount >= 10) {
+        return fail('Thùng rác đã đạt giới hạn (10 file). Vui lòng xóa vĩnh viễn hoặc khôi phục bớt file trước.', 409);
+      }
       profile.files.splice(profile.files.indexOf(file!), 1);
       profile.trash.push(file!);
       break;
+    }
     case 'restore': {
       const removed = profile.trash.find(item => item.fileId === body.fileId);
       if (!removed) {
@@ -161,6 +172,15 @@ export function handleProfileFileOperation(
       affectedFileId = removed.fileId;
       profile.trash.splice(profile.trash.indexOf(removed), 1);
       profile.files.push({ ...removed, folder });
+      break;
+    }
+    case 'purge': {
+      const removed = profile.trash.find(item => item.fileId === body.fileId);
+      if (!removed) {
+        return fail('Không tìm thấy file trong thùng rác.', 404);
+      }
+      affectedFileId = removed.fileId;
+      profile.trash.splice(profile.trash.indexOf(removed), 1);
       break;
     }
     default:
@@ -179,12 +199,18 @@ export function handleProfileFileOperation(
 
     const auditAction = DEMO_FILE_AUDIT_ACTION[kind];
     if (auditAction) {
+      const machine = state.assets.find(item => item.id === deviceId);
+      const targetLabel = fileName
+        ? `${fileName} · ${machine?.assetCode ?? deviceId}`
+        : `${machine?.assetCode ?? deviceId}${machine ? ` · ${machine.name}` : ''}`;
       state.auditLogs.unshift({
         id: demoUid(),
         actorId: actor.id,
         actorName: actor.fullName,
         action: auditAction,
         resourceId: affectedFileId || demoUid(),
+        targetLabel,
+        details: machine ? `${machine.name} (${folder})` : folder,
         createdAt: timestamp,
       });
     }

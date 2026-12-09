@@ -70,7 +70,8 @@ export type FileOperation =
   | (BaseFileOperation & { kind: 'move'; fileId: string; targetFolder: WritableProfileFolder })
   | (BaseFileOperation & { kind: 'copy'; fileId: string; newName: string; targetFolder: WritableProfileFolder })
   | (BaseFileOperation & { kind: 'delete'; fileId: string })
-  | (BaseFileOperation & { kind: 'restore'; fileId: string; targetFolder: WritableProfileFolder });
+  | (BaseFileOperation & { kind: 'restore'; fileId: string; targetFolder: WritableProfileFolder })
+  | (BaseFileOperation & { kind: 'purge'; fileId: string });
 
 /** Hành động mở hộp thoại nhập tên/thư mục đích trong File Manager. */
 export type FileDialogAction = 'create' | 'rename' | 'move' | 'copy';

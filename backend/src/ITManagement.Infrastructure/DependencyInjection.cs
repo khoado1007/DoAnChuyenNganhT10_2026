@@ -1,6 +1,7 @@
 using ITManagement.Application.Common.Interfaces;
 using ITManagement.Application.Common.Options;
 using ITManagement.Application.Services;
+using ITManagement.Domain.Common;
 using ITManagement.Domain.Interfaces.Repositories;
 using ITManagement.Infrastructure.FileStorage;
 using ITManagement.Infrastructure.Identity;
@@ -35,13 +36,16 @@ public static class DependencyInjection
                 PostgresConnectionString.Resolve(configuration),
                 b => b.MigrationsAssembly("ITManagement.Infrastructure")));
 
-        // 3. Xác thực ASP.NET Core Identity
+        // 3. Xác thực ASP.NET Core Identity (kèm khóa tạm thời chống brute-force kiểu Windows/Linux cho non-Admin)
         services.AddIdentity<IdentityUser, IdentityRole>(opts =>
         {
             opts.Password.RequireDigit = true;
             opts.Password.RequiredLength = 8;
             opts.Password.RequireUppercase = false;
             opts.Password.RequireNonAlphanumeric = false;
+            opts.Lockout.AllowedForNewUsers = true;
+            opts.Lockout.MaxFailedAccessAttempts = 5;
+            opts.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
         })
         .AddEntityFrameworkStores<AppDbContext>()
         .AddDefaultTokenProviders();
@@ -63,13 +67,24 @@ public static class DependencyInjection
         // Giữ đăng ký singleton cụ thể MachineCrypto (test tích hợp resolve trực tiếp) và forward IMachineCrypto tới cùng instance.
         services.AddSingleton<MachineCrypto>();
         services.AddSingleton<IMachineCrypto>(sp => sp.GetRequiredService<MachineCrypto>());
-        services.AddSingleton<IServerProfileStorage, ServerProfileStorage>();
+        // Kho lưu trữ blob mô phỏng: đăng ký theo key (OCP — thêm provider mới không cần sửa nhánh điều kiện).
+        services.AddKeyedScoped<IServerProfileStorage, DatabaseProfileStorage>(BlobStorageModes.Database.ToLowerInvariant());
+        services.AddKeyedSingleton<IServerProfileStorage, ServerProfileStorage>(BlobStorageModes.Disk.ToLowerInvariant());
+        services.AddScoped<IServerProfileStorage>(sp =>
+        {
+            var mode = sp.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<SimulationOptions>>()
+                .CurrentValue.BlobStorage?.Trim().ToLowerInvariant()
+                ?? BlobStorageModes.Database.ToLowerInvariant();
+            return sp.GetKeyedService<IServerProfileStorage>(mode)
+                ?? sp.GetRequiredKeyedService<IServerProfileStorage>(BlobStorageModes.Database.ToLowerInvariant());
+        });
         services.AddScoped<IFileStorageService, LocalFileStorageService>();
 
         // 6. Thành phần nội bộ cho phân hệ mô phỏng hồ sơ máy (tách theo SRP/DIP)
         services.AddSingleton<IAgentOperationDispatcher, AgentOperationDispatcher>();
         services.AddScoped<IAgentAuthenticator, AgentAuthenticator>();
         services.AddScoped<IDeviceSessionValidator, DeviceSessionValidator>();
+        services.AddScoped<IDeviceSessionTerminator, DeviceSessionTerminator>();
         services.AddScoped<IAccountQuotaCalculator, AccountQuotaCalculator>();
         services.AddScoped<IServerProfileFileExecutor, ServerProfileFileExecutor>();
 
@@ -82,6 +97,8 @@ public static class DependencyInjection
         services.AddScoped<IAssignmentService, AssignmentService>();
         services.AddScoped<IFileService, FileService>();
         services.AddScoped<IStorageAdminService, StorageAdminService>();
+        services.AddScoped<IAuditRecorder, AuditRecorder>();
+        services.AddScoped<IAuditTargetResolver, AuditTargetResolver>();
         services.AddScoped<IAuditService, AuditService>();
         services.AddScoped<ITicketService, TicketService>();
         services.AddScoped<IMachineLockService, MachineLockService>();

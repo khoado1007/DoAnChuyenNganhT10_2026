@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ReloadOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Popconfirm, Space, Table, Tag, Typography } from 'antd';
 import {
   disableAgent,
@@ -7,6 +8,7 @@ import {
   listAgents,
 } from '../api/agents';
 import { createAsset, listAssets } from '../api/assets';
+import PageHeader from '../components/PageHeader';
 import { AGENT_MODE_TAGS, getAgentPolicyTag } from '../constants/agents';
 import type { AgentMode, AgentResponse, AgentTokenResponse } from '../types/agent';
 import type { AssetResponse } from '../types/asset';
@@ -72,15 +74,16 @@ export default function AgentsPage() {
 
   return (
     <main className="page-content">
-      <div className="page-heading">
-        <div>
-          <Typography.Title level={1}>Agent</Typography.Title>
-          <Typography.Text>Đăng ký và phục hồi Agent</Typography.Text>
-        </div>
-        <Button loading={loading} onClick={() => void refresh()}>
-          Làm mới
-        </Button>
-      </div>
+      <PageHeader
+        eyebrow="QUẢN TRỊ"
+        title="Agent"
+        description="Đăng ký, theo dõi cấu hình thu thập và phục hồi Agent."
+        actions={
+          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void refresh()}>
+            Làm mới
+          </Button>
+        }
+      />
 
       {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 16 }} />}
 

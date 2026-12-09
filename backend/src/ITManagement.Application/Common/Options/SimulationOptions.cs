@@ -14,7 +14,13 @@ public sealed class SimulationOptions
     public bool UseAgent { get; set; }
 
     /// <summary>
-    /// Thư mục gốc chứa blob tài liệu mô phỏng khi chạy ở chế độ Server.
+    /// Chiến lược lưu trữ blob mô phỏng ở chế độ Server: <c>Database</c> (mặc định, lưu <c>bytea</c> bền vững trên PostgreSQL)
+    /// hoặc <c>Disk</c> (lưu tệp cục bộ tại <see cref="StorageRoot"/>).
+    /// </summary>
+    public string BlobStorage { get; set; } = "Database";
+
+    /// <summary>
+    /// Thư mục gốc chứa blob tài liệu mô phỏng khi chạy ở chế độ Server với <c>BlobStorage = Disk</c>.
     /// </summary>
     public string? StorageRoot { get; set; }
 }

@@ -1,4 +1,11 @@
 import { useState } from 'react';
+import {
+  CustomerServiceOutlined,
+  LogoutOutlined,
+  SafetyCertificateOutlined,
+  ToolOutlined,
+  UserOutlined,
+} from '@ant-design/icons';
 import { Alert, Button } from 'antd';
 import { UserRoleTag } from '../components/StatusTags';
 import type { UserResponse } from '../types/auth';
@@ -25,6 +32,7 @@ export interface EmployeeDesktopProps {
   session: EmployeeDesktopSession;
   user: Pick<UserResponse, 'role'> | null;
   openTickets: () => void;
+  openPortal?: (path: string) => void;
 }
 
 /** Màn hình desktop mô phỏng của người dùng trên máy đã chọn (kèm nhắc đổi mật khẩu và quản lý file). */
@@ -33,6 +41,7 @@ export default function EmployeeDesktop({
   session,
   user,
   openTickets,
+  openPortal,
 }: EmployeeDesktopProps) {
   const [accountOpen, setAccountOpen] = useState(false);
   const files = useDesktopFiles(initialProfile, session.returnToLogin);
@@ -40,15 +49,49 @@ export default function EmployeeDesktop({
 
   return (
     <MachineShell
+      hasTaskbar
       actions={
         <>
           {user && user.role !== 'Employee' && <UserRoleTag role={user.role} />}
+          <Button
+            icon={<UserOutlined />}
+            disabled={busy}
+            onClick={() => setAccountOpen(true)}
+          >
+            Tài khoản
+          </Button>
           {user?.role === 'Employee' && (
-            <Button disabled={busy} onClick={openTickets}>
+            <Button
+              icon={<CustomerServiceOutlined />}
+              disabled={busy}
+              onClick={openTickets}
+            >
               Yêu cầu hỗ trợ
             </Button>
           )}
-          <Button disabled={busy} onClick={() => void session.leave()}>
+          {user?.role === 'Technician' && openPortal && (
+            <Button
+              icon={<ToolOutlined />}
+              disabled={busy}
+              onClick={() => openPortal('/technician')}
+            >
+              Ticket được giao
+            </Button>
+          )}
+          {user?.role === 'Admin' && openPortal && (
+            <Button
+              icon={<SafetyCertificateOutlined />}
+              disabled={busy}
+              onClick={() => openPortal('/admin')}
+            >
+              Cổng quản trị
+            </Button>
+          )}
+          <Button
+            icon={<LogoutOutlined />}
+            disabled={busy}
+            onClick={() => void session.leave()}
+          >
             Đăng xuất / Đổi máy
           </Button>
         </>
@@ -65,9 +108,6 @@ export default function EmployeeDesktop({
       {user?.role === 'Employee' && (
         <PasswordReminder editing={accountOpen || busy} onChange={() => setAccountOpen(true)} />
       )}
-      <Button style={{ marginBottom: 16 }} disabled={busy} onClick={() => setAccountOpen(true)}>
-        Thông tin tài khoản
-      </Button>
       {accountOpen && (
         <EmployeeAccountModal
           onClose={() => setAccountOpen(false)}

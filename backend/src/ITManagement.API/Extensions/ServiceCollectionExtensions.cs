@@ -185,9 +185,13 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>Đăng ký giới hạn tần suất (rate limit) cho đăng ký Agent, heartbeat và xác nhận gỡ phần mềm.</summary>
-    public static IServiceCollection AddApiRateLimiting(this IServiceCollection services)
+    /// <summary>Đăng ký giới hạn tần suất (rate limit) cho đăng nhập, đăng ký Agent, heartbeat và xác nhận gỡ phần mềm.</summary>
+    public static IServiceCollection AddApiRateLimiting(
+        this IServiceCollection services,
+        IConfiguration configuration)
     {
+        _ = configuration;
+
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -195,6 +199,14 @@ public static class ServiceCollectionExtensions
                 await context.HttpContext.Response.WriteAsJsonAsync(
                     ApiResponse.Fail("Quá nhiều yêu cầu; vui lòng thử lại sau."),
                     ct);
+
+            // Đọc cấu hình động từ RequestServices để tôn trọng override của môi trường kiểm thử/WebApplicationFactory.
+            options.AddPolicy("auth-login", context =>
+            {
+                var runtimeConfig = context.RequestServices.GetRequiredService<IConfiguration>();
+                var loginPermitLimit = Math.Max(1, runtimeConfig.GetValue<int?>("RateLimiting:LoginPermitLimit") ?? 15);
+                return BuildFixedWindow(context.Connection.RemoteIpAddress?.ToString() ?? "unknown", permitLimit: loginPermitLimit);
+            });
 
             options.AddPolicy("agent-enrollment", context =>
                 BuildFixedWindow(context.Connection.RemoteIpAddress?.ToString() ?? "unknown", permitLimit: 20));

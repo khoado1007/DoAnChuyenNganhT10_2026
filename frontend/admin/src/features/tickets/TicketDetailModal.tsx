@@ -169,6 +169,7 @@ export default function TicketDetailModal({
             allowInternal
             internal={internal}
             onInternalChange={onInternalChange}
+            closed={detail.status === 'Closed'}
           />
 
           <TicketHistoryList history={detail.history} />
@@ -224,6 +225,7 @@ export default function TicketDetailModal({
             onSubmit={onSubmitComment}
             busy={commentBusy ?? actionBusy}
             allowInternal={false}
+            closed={detail.status === 'Closed'}
           />
         </>
       )}

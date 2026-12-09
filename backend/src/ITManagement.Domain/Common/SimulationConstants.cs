@@ -35,18 +35,19 @@ public static class ProfileOperationKinds
     public const string Copy = "copy";
     public const string Delete = "delete";
     public const string Restore = "restore";
+    public const string Purge = "purge";
     public const string Reconcile = "reconcile";
 
     /// <summary>Tập các thao tác hợp lệ từ phía người dùng trên máy mô phỏng.</summary>
     public static readonly HashSet<string> AllClientOperations = new(StringComparer.Ordinal)
     {
-        Ensure, List, Create, Read, Write, Rename, Move, Copy, Delete, Restore
+        Ensure, List, Create, Read, Write, Rename, Move, Copy, Delete, Restore, Purge
     };
 
     /// <summary>Các thao tác làm thay đổi tệp và được hiển thị trong lịch sử chi tiết máy.</summary>
     public static readonly string[] FileChangeKinds =
     [
-        Create, Write, Rename, Move, Copy, Delete, Restore
+        Create, Write, Rename, Move, Copy, Delete, Restore, Purge
     ];
 
     /// <summary>Các thao tác tiêu thụ thêm 1 suất quota số lượng tệp.</summary>
@@ -88,7 +89,14 @@ public static class StorageBackends
     public const string Agent = "Agent";
 }
 
-/// <summary>Tên sự kiện nhật ký thao tác tệp ở chế độ Server.</summary>
+/// <summary>Tên chế độ nhà cung cấp blob cho kho lưu trữ hồ sơ Server (<c>Simulation:BlobStorage</c>).</summary>
+public static class BlobStorageModes
+{
+    public const string Database = "Database";
+    public const string Disk = "Disk";
+}
+
+/// <summary>Tên sự kiện nhật ký kiểm toán mức ứng dụng (thao tác tệp, khóa máy và thao tác quản trị).</summary>
 public static class AuditActions
 {
     public const string ServerFileCreate = "ServerFileCreate";
@@ -98,8 +106,18 @@ public static class AuditActions
     public const string ServerFileCopy = "ServerFileCopy";
     public const string ServerFileDelete = "ServerFileDelete";
     public const string ServerFileRestore = "ServerFileRestore";
+    public const string ServerFilePurge = "ServerFilePurge";
+    public const string MachineLocked = "MachineLocked";
+    public const string MachineUnlocked = "MachineUnlocked";
+    public const string ProfileQuotaUpdated = "ProfileQuotaUpdated";
+    public const string AssetAssigned = "AssetAssigned";
+    public const string AssetReturned = "AssetReturned";
+    public const string AssetRevoked = "AssetRevoked";
+    public const string UserCreated = "UserCreated";
+    public const string UserUpdated = "UserUpdated";
+    public const string UserPasswordReset = "UserPasswordReset";
 
-    /// <summary>Danh sách 7 sự kiện thay đổi tệp được tra cứu tại trang Nhật ký Admin.</summary>
+    /// <summary>Danh sách các sự kiện thao tác tệp ở chế độ Server.</summary>
     public static readonly string[] ServerFileActions =
     [
         ServerFileCreate,
@@ -108,7 +126,29 @@ public static class AuditActions
         ServerFileMove,
         ServerFileCopy,
         ServerFileDelete,
-        ServerFileRestore
+        ServerFileRestore,
+        ServerFilePurge
+    ];
+
+    /// <summary>Các sự kiện quản trị & bảo mật hiển thị trong Nhật ký kiểm toán tập trung.</summary>
+    public static readonly string[] AdminSecurityActions =
+    [
+        MachineLocked,
+        MachineUnlocked,
+        ProfileQuotaUpdated,
+        AssetAssigned,
+        AssetReturned,
+        AssetRevoked,
+        UserCreated,
+        UserUpdated,
+        UserPasswordReset
+    ];
+
+    /// <summary>Các sự kiện kiểm toán hiển thị trên trang Nhật ký Admin (thao tác tệp + bảo mật/quản trị).</summary>
+    public static readonly string[] VisibleAuditActions =
+    [
+        ..ServerFileActions,
+        ..AdminSecurityActions
     ];
 
     /// <summary>Ánh xạ từ loại thao tác tệp sang mã sự kiện nhật ký tương ứng.</summary>
@@ -121,6 +161,7 @@ public static class AuditActions
         ProfileOperationKinds.Copy => ServerFileCopy,
         ProfileOperationKinds.Delete => ServerFileDelete,
         ProfileOperationKinds.Restore => ServerFileRestore,
+        ProfileOperationKinds.Purge => ServerFilePurge,
         _ => null
     };
 }

@@ -150,6 +150,7 @@ export function lockMachine(deviceId: string, reason: string | null): Promise<Ma
   return api<MachineLockResponse>(`/machines/${encodeURIComponent(deviceId)}/lock`, {
     method: 'POST',
     body: JSON.stringify({ reason }),
+    timeoutMs: 90_000,
   });
 }
 
@@ -158,5 +159,6 @@ export function unlockMachine(deviceId: string): Promise<MachineLockResponse> {
   return api<MachineLockResponse>(`/machines/${encodeURIComponent(deviceId)}/unlock`, {
     method: 'POST',
     body: '{}',
+    timeoutMs: 90_000,
   });
 }

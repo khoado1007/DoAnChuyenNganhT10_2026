@@ -26,8 +26,11 @@ internal sealed class ServerProfileFileExecutor(
     IDeviceSessionValidator sessionValidator,
     IAccountQuotaCalculator quotaCalculator,
     IServerProfileStorage storage,
+    IAuditRecorder auditRecorder,
     TimeProvider clock) : IServerProfileFileExecutor
 {
+    private const int MaxRecycleBinFiles = 10;
+
     private delegate Task<FileActionOutcome> FileActionHandler(
         ServerProfileFileExecutor executor,
         FileActionContext context,
@@ -45,10 +48,14 @@ internal sealed class ServerProfileFileExecutor(
             [ProfileOperationKinds.Move] = static (_, ctx, ct) => MoveOrRestoreAsync(ctx, ct),
             [ProfileOperationKinds.Restore] = static (_, ctx, ct) => MoveOrRestoreAsync(ctx, ct),
             [ProfileOperationKinds.Copy] = static (self, ctx, ct) => self.CopyAsync(ctx, ct),
-            [ProfileOperationKinds.Delete] = static (_, ctx, ct) => DeleteAsync(ctx, ct)
+            [ProfileOperationKinds.Delete] = static (self, ctx, ct) => self.DeleteAsync(ctx, ct),
+            [ProfileOperationKinds.Purge] = static (self, ctx, ct) => self.PurgeAsync(ctx, ct)
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
-    private sealed record FileActionOutcome(ProfileFile? TargetFile, string? ContentBase64 = null);
+    private sealed record FileActionOutcome(
+        ProfileFile? TargetFile,
+        string? ContentBase64 = null,
+        string? ReplacedStorageKey = null);
 
     private sealed class FileActionContext(
         Guid assetId,
@@ -139,8 +146,17 @@ internal sealed class ServerProfileFileExecutor(
         var context = new FileActionContext(assetId, userId, profile, files, request, existingFile);
         var outcome = await handler(this, context, ct);
 
-        RecordCompletedOperation(profile, session, userId, request, requestHash, outcome.TargetFile, files);
+        RecordCompletedOperation(profile, session, userId, asset, request, requestHash, outcome.TargetFile, files);
         await db.SaveChangesAsync(ct);
+
+        // Dọn blob cũ (khi sửa nội dung TXT/CSV hoặc xóa vĩnh viễn từ Thùng rác) nếu không còn bản ghi nào tham chiếu.
+        if (outcome.ReplacedStorageKey is not null
+            && !await db.ProfileFiles.AnyAsync(
+                f => f.ProfileId == profile.Id && f.StorageKey == outcome.ReplacedStorageKey,
+                ct))
+        {
+            await storage.DeleteIfExistsAsync(assetId, userId, profile.Id, outcome.ReplacedStorageKey, ct);
+        }
 
         var snapshot = await quotaCalculator.BuildSnapshotAsync(session, profile, user, asset, outcome.ContentBase64, ct);
         await tx.CommitAsync(ct);
@@ -192,12 +208,14 @@ internal sealed class ServerProfileFileExecutor(
         var file = files.SingleOrDefault(f => f.Id == request.FileId)
             ?? throw new SimulationException(404, "FILE_NOT_FOUND", "Không tìm thấy file trong profile hiện tại.");
 
-        if ((request.Kind == ProfileOperationKinds.Restore) != (file.Folder == ProfileFolders.RecycleBin))
+        var requiresRecycleBin = request.Kind is ProfileOperationKinds.Restore or ProfileOperationKinds.Purge;
+        if (requiresRecycleBin != (file.Folder == ProfileFolders.RecycleBin))
         {
             throw ServerFileValidator.InvalidFile("Trạng thái file không phù hợp thao tác.");
         }
 
-        if (file.Encrypted && request.Kind is ProfileOperationKinds.Read or ProfileOperationKinds.Write or ProfileOperationKinds.Copy)
+        // Chặn mọi thao tác (kể cả đổi tên, di chuyển, xóa, khôi phục) khi tệp đang mang cờ mã hóa khóa máy.
+        if (file.Encrypted)
         {
             throw new SimulationException(
                 423,
@@ -252,9 +270,10 @@ internal sealed class ServerProfileFileExecutor(
         }
 
         var bytes = ServerFileValidator.DecodeBase64Content(context.Request.ContentBase64, storage.MaxPlaintextBytes);
+        var oldKey = file.StorageKey;
         file.StorageKey = await storage.WriteAsync(context.AssetId, context.UserId, context.Profile.Id, bytes, ct);
         file.SizeBytes = bytes.Length;
-        return new FileActionOutcome(file);
+        return new FileActionOutcome(file, ReplacedStorageKey: oldKey);
     }
 
     private static Task<FileActionOutcome> RenameAsync(FileActionContext context, CancellationToken ct)
@@ -304,9 +323,27 @@ internal sealed class ServerProfileFileExecutor(
         return new FileActionOutcome(copy);
     }
 
-    private static Task<FileActionOutcome> DeleteAsync(FileActionContext context, CancellationToken ct)
+    private async Task<FileActionOutcome> DeleteAsync(FileActionContext context, CancellationToken ct)
     {
         var file = context.ExistingFile!;
+
+        // Giới hạn số tệp trong Thùng rác cho Employee nhằm tránh lách quota 10 tệp và làm đầy dung lượng PostgreSQL.
+        if (current.Role == Domain.Enums.UserRole.Employee)
+        {
+            var trashCount = await (from f in db.ProfileFiles.AsNoTracking()
+                                    join p in db.LocalProfiles.AsNoTracking() on f.ProfileId equals p.Id
+                                    where p.UserId == context.UserId && f.Folder == ProfileFolders.RecycleBin
+                                    select f.Id)
+                .CountAsync(ct);
+
+            if (trashCount >= MaxRecycleBinFiles)
+            {
+                throw new SimulationException(
+                    409,
+                    "RECYCLE_BIN_FULL",
+                    $"Thùng rác đã đạt giới hạn ({MaxRecycleBinFiles} file). Vui lòng xóa vĩnh viễn hoặc khôi phục bớt file trước.");
+            }
+        }
 
         // Phân biệt khi hai tệp trùng tên từ Desktop và Documents cùng được đưa vào Thùng rác.
         var nameExistsInBin = context.Files.Any(f =>
@@ -320,13 +357,23 @@ internal sealed class ServerProfileFileExecutor(
         }
 
         file.Folder = ProfileFolders.RecycleBin;
-        return Task.FromResult(new FileActionOutcome(file));
+        return new FileActionOutcome(file);
+    }
+
+    private Task<FileActionOutcome> PurgeAsync(FileActionContext context, CancellationToken ct)
+    {
+        var file = context.ExistingFile!;
+        var oldKey = file.StorageKey;
+        db.ProfileFiles.Remove(file);
+        context.Files.Remove(file);
+        return Task.FromResult(new FileActionOutcome(file, ReplacedStorageKey: oldKey));
     }
 
     private void RecordCompletedOperation(
         LocalProfile profile,
         DeviceSession session,
         Guid userId,
+        Domain.Entities.Asset.Asset asset,
         FileActionRequest request,
         string requestHash,
         ProfileFile? targetFile,
@@ -356,13 +403,14 @@ internal sealed class ServerProfileFileExecutor(
         var auditAction = AuditActions.FromFileOperationKind(request.Kind);
         if (auditAction is not null)
         {
-            db.AppAuditEvents.Add(new AppAuditEvent
-            {
-                ActorId = userId,
-                Action = auditAction,
-                ResourceId = operation.Id,
-                CreatedAt = now
-            });
+            var fileName = targetFile?.Name;
+            var targetLabel = string.IsNullOrWhiteSpace(fileName)
+                ? $"{asset.AssetCode} · {asset.Name}"
+                : $"{fileName} · {asset.AssetCode}";
+            var folder = targetFile?.Folder ?? request.Folder;
+            var details = string.IsNullOrWhiteSpace(folder) ? asset.Name : $"{asset.Name} ({folder})";
+
+            auditRecorder.Record(userId, auditAction, operation.Id, targetLabel, details, now);
         }
     }
 }

@@ -1,8 +1,11 @@
 /** Danh sách đuôi file chấp nhận trong thẻ `<input type="file">`. */
 export const ALLOWED_UPLOAD_ACCEPT = '.doc,.docx,.xls,.xlsx,.ppt,.pptx,.pdf,.txt,.csv,.ini';
 
-/** Biểu thức kiểm tra định dạng file được phép tải lên / lưu trữ trong profile mô phỏng. */
-export const ALLOWED_UPLOAD_EXT_REGEX = /\.(docx?|xlsx?|pptx?|pdf|txt|csv|ini)$/i;
+/** Biểu thức kiểm tra định dạng file được phép tải lên / lưu trữ trong profile mô phỏng (khớp `ServerFileValidator`). */
+export const ALLOWED_UPLOAD_EXT_REGEX = /\.(docx?|xlsx?|pptx?|pdf|txt|csv)$/i;
+
+/** Tên file cấu hình hệ thống đặc biệt duy nhất có đuôi `.ini` được phép lưu trữ. */
+const SPECIAL_ALLOWED_FILENAME = 'desktop.ini';
 
 /** Biểu thức kiểm tra định dạng văn bản được phép tạo mới và chỉnh sửa trực tiếp trên trình duyệt. */
 export const EDITABLE_TEXT_EXT_REGEX = /\.(txt|csv)$/i;
@@ -16,9 +19,13 @@ export const MAX_UPLOAD_FILE_BYTES = 8 * 1024 * 1024;
 /** Kích thước mỗi khối byte khi chuyển đổi sang chuỗi nhị phân (32 KiB) để tránh tràn call stack và nối chuỗi O(n²). */
 const BASE64_CHUNK_SIZE = 0x8000;
 
-/** Kiểm tra tên file có thuộc danh sách định dạng được phép hay không. */
+/** Kiểm tra tên file có thuộc danh sách định dạng được phép hay không (chỉ nhận đúng `desktop.ini` với đuôi `.ini`). */
 export function isAllowedUploadFile(filename: string): boolean {
-  return ALLOWED_UPLOAD_EXT_REGEX.test(filename);
+  const trimmed = filename.trim();
+  return (
+    ALLOWED_UPLOAD_EXT_REGEX.test(trimmed) ||
+    trimmed.toLowerCase() === SPECIAL_ALLOWED_FILENAME
+  );
 }
 
 /** Mã hóa mảng byte sang chuỗi Base64 theo từng khối `0x8000` byte. */

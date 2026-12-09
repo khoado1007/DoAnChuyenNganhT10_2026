@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { ReloadOutlined } from '@ant-design/icons';
-import { Alert, Button } from 'antd';
-import { addTicketComment, assignTicket, updateTicketStatus } from '../api/tickets';
-import { nextTicketAction, statusLabel } from '../constants/tickets';
+import { DownloadOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Alert, Button, Space } from 'antd';
+import { addTicketComment, assignTicket, listTickets, updateTicketStatus } from '../api/tickets';
+import PageHeader from '../components/PageHeader';
+import { categoryLabel, nextTicketAction, priorityLabel, statusLabel } from '../constants/tickets';
 import TicketAssignPanel from '../features/tickets/TicketAssignPanel';
 import TicketDetailModal from '../features/tickets/TicketDetailModal';
 import TicketFilterBar from '../features/tickets/TicketFilterBar';
@@ -11,11 +12,28 @@ import TicketTable from '../features/tickets/TicketTable';
 import { useTicketDetail } from '../features/tickets/useTicketDetail';
 import { useTicketList } from '../features/tickets/useTicketList';
 import { useAdminUsers } from '../hooks/useAdminUsers';
+import { useCsvExport } from '../hooks/useCsvExport';
+import type { TicketListItem } from '../types/ticket';
+import type { CsvColumn } from '../utils/csvExport';
 import { getErrorMessage } from '../utils/errors';
+import { formatDateTime } from '../utils/format';
 
-/** Trang quản trị yêu cầu hỗ trợ: lọc, phân công kỹ thuật viên, trao đổi và chuyển trạng thái ticket. */
+const TICKET_CSV_COLUMNS: readonly CsvColumn<TicketListItem>[] = [
+  { header: 'Mã yêu cầu', value: row => row.ticketNumber },
+  { header: 'Tiêu đề', value: row => row.title },
+  { header: 'Mã thiết bị', value: row => row.assetCode ?? '' },
+  { header: 'Danh mục', value: row => categoryLabel(row.category) },
+  { header: 'Ưu tiên', value: row => priorityLabel(row.priority) },
+  { header: 'Trạng thái', value: row => statusLabel(row.status) },
+  { header: 'Người tạo', value: row => row.createdByName },
+  { header: 'Người xử lý', value: row => row.assignedToName ?? 'Chưa phân công' },
+  { header: 'Cập nhật gần nhất', value: row => formatDateTime(row.updatedAt ?? row.createdAt) },
+];
+
+/** Trang quản trị yêu cầu hỗ trợ: lọc, phân công kỹ thuật viên, trao đổi, đóng ticket và xuất CSV. */
 export default function TicketsPage() {
   const { users: allUsers } = useAdminUsers();
+  const { exporting, exportCsv } = useCsvExport();
   const technicians = allUsers.filter(user => user.role === 'Technician' && user.status === 'Active');
 
   const list = useTicketList({ clearOnLoad: true, forceReloadOnFilter: true });
@@ -134,18 +152,40 @@ export default function TicketsPage() {
 
   return (
     <main className="page-content">
-      <div className="page-heading">
-        <div>
-          <span className="eyebrow">DỊCH VỤ CNTT</span>
-          <h1>Yêu cầu hỗ trợ</h1>
-          <p className="page-description">
-            Nhân viên gửi yêu cầu; quản trị viên tiếp nhận, cập nhật xử lý và đóng ticket.
-          </p>
-        </div>
-        <Button icon={<ReloadOutlined />} aria-label="Làm mới" onClick={list.reload}>
-          Làm mới
-        </Button>
-      </div>
+      <PageHeader
+        eyebrow="DỊCH VỤ CNTT"
+        title="Yêu cầu hỗ trợ"
+        description="Nhân viên gửi yêu cầu; quản trị viên tiếp nhận, cập nhật xử lý và đóng ticket."
+        actions={
+          <Space wrap>
+            <Button
+              icon={<DownloadOutlined />}
+              loading={exporting}
+              disabled={list.loading}
+              onClick={() =>
+                void exportCsv({
+                  filenamePrefix: 'yeu-cau-ho-tro',
+                  columns: TICKET_CSV_COLUMNS,
+                  fetchPage: (nextPage, pageSize) =>
+                    listTickets({
+                      page: nextPage,
+                      pageSize,
+                      search: list.applied.search || undefined,
+                      status: list.applied.status || undefined,
+                      category: list.applied.category || undefined,
+                      priority: list.applied.priority || undefined,
+                    }),
+                })
+              }
+            >
+              Xuất CSV
+            </Button>
+            <Button icon={<ReloadOutlined />} aria-label="Làm mới" onClick={list.reload}>
+              Làm mới
+            </Button>
+          </Space>
+        }
+      />
 
       {list.notice && (
         <Alert
@@ -167,28 +207,30 @@ export default function TicketsPage() {
         />
       )}
 
-      <TicketFilterBar
-        draft={list.draft}
-        onDraftChange={list.setDraft}
-        onSearch={list.search}
-        onReset={list.reset}
-        showSearchIcon
-      />
+      <div className="surface-card">
+        <TicketFilterBar
+          draft={list.draft}
+          onDraftChange={list.setDraft}
+          onSearch={list.search}
+          onReset={list.reset}
+          showSearchIcon
+        />
 
-      <TicketTable
-        rows={list.rows}
-        loading={list.loading}
-        page={list.page}
-        pageSize={list.pageSize}
-        total={list.total}
-        onPageChange={list.setPage}
-        onSelectTicket={id => void openDetail(id)}
-        scrollX={1050}
-        showCreator
-        showAssignee
-        showTotal
-        emptyText="Chưa có yêu cầu hỗ trợ phù hợp."
-      />
+        <TicketTable
+          rows={list.rows}
+          loading={list.loading}
+          page={list.page}
+          pageSize={list.pageSize}
+          total={list.total}
+          onPageChange={list.setPage}
+          onSelectTicket={id => void openDetail(id)}
+          scrollX={1050}
+          showCreator
+          showAssignee
+          showTotal
+          emptyText="Chưa có yêu cầu hỗ trợ phù hợp."
+        />
+      </div>
 
       <TicketDetailModal
         mode="staff"
@@ -203,7 +245,7 @@ export default function TicketsPage() {
         internal={internal}
         onInternalChange={setInternal}
         assignSlot={
-          modal.detail && (
+          modal.detail && modal.detail.status !== 'Closed' && (
             <TicketAssignPanel
               technicians={technicians}
               currentAssigneeId={modal.detail.assignedToUserId ?? null}

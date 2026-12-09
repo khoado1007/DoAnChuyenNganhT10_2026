@@ -4,7 +4,7 @@ import { getMachineFileDetails } from '../api/machines';
 import { folderLabel, MACHINE_FILE_ACTION_LABELS } from '../constants/files';
 import { useAsyncData } from '../hooks/useAsyncData';
 import type { DeviceSessionRef, MachineFileDetailsResponse } from '../types/machine';
-import { formatDateTime } from '../utils/format';
+import { formatBytes, formatDateTime } from '../utils/format';
 
 /** Props cho khối hiển thị metadata file và lịch sử thao tác file trên một máy. */
 export interface MachineFileDetailsProps {
@@ -62,7 +62,12 @@ export default function MachineFileDetails({ session, revision }: MachineFileDet
             { title: 'Tên file', dataIndex: 'name' },
             { title: 'Loại', dataIndex: 'extension' },
             { title: 'Thư mục', dataIndex: 'folder', render: (value: string) => folderLabel(value) },
-            { title: 'Dung lượng (byte)', dataIndex: 'sizeBytes' },
+            {
+              title: 'Dung lượng',
+              dataIndex: 'sizeBytes',
+              align: 'right',
+              render: (value: number) => <span className="tabular-nums">{formatBytes(value)}</span>,
+            },
             { title: 'Chủ sở hữu', dataIndex: 'owner' },
           ]}
         />

@@ -4,6 +4,7 @@ using ITManagement.Application.Contracts.Users;
 using ITManagement.Application.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace ITManagement.API.Controllers;
 
@@ -28,8 +29,9 @@ public sealed class AuthController(IAuthService auth, IPasswordPolicyService pas
         return Ok(ApiResponse<object>.Ok(new { acknowledged = true }));
     }
 
-    /// <summary>Xác thực thông tin đăng nhập và phát hành JWT access token.</summary>
+    /// <summary>Xác thực thông tin đăng nhập và phát hành JWT access token (giới hạn tần suất theo IP).</summary>
     [AllowAnonymous]
+    [EnableRateLimiting("auth-login")]
     [HttpPost("login")]
     public async Task<ActionResult<ApiResponse<AuthResponse>>> Login(LoginRequest request, CancellationToken ct) =>
         Ok(ApiResponse<AuthResponse>.Ok(await auth.LoginAsync(request, ct)));
@@ -40,8 +42,8 @@ public sealed class AuthController(IAuthService auth, IPasswordPolicyService pas
     public async Task<ActionResult<ApiResponse<UserResponse>>> Me(CancellationToken ct) =>
         Ok(ApiResponse<UserResponse>.Ok(await auth.GetCurrentUserAsync(ct)));
 
-    /// <summary>Đổi mật khẩu cho nhân viên hiện tại và vô hiệu hóa toàn bộ token/phiên cũ.</summary>
-    [Authorize(Roles = "Employee")]
+    /// <summary>Đổi mật khẩu cho người dùng hiện tại (Admin, Technician, Employee) và vô hiệu hóa toàn bộ token/phiên cũ.</summary>
+    [Authorize]
     [HttpPost("change-password")]
     [RequestSizeLimit(8192)]
     public async Task<IActionResult> ChangePassword(ChangePasswordRequest request, CancellationToken ct)

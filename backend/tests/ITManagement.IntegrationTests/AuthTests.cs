@@ -34,6 +34,10 @@ public class ApiFactory : WebApplicationFactory<Program>
             {
                 ["SeedAdmin:Password"] = "Admin@12345",
                 ["Database:InitializeOnStartup"] = "true",
+                ["DATABASE_URL"] = "",
+                ["DATABASE_URL_UNPOOLED"] = "",
+                ["RateLimiting:LoginPermitLimit"] = "1000",
+                ["PasswordPolicy:ExpiryScanMinutes"] = "0",
                 ["Simulation:UseAgent"] = UseAgent.ToString(),
                 ["Simulation:StorageRoot"] = Path.Combine(StorageRoot, "simulation"),
                 ["ConnectionStrings:DefaultConnection"] = connection
@@ -132,5 +136,50 @@ public class AuthTests : IClassFixture<ApiFactory>
         var admin = await db.AppUsers.Include(u => u.StorageQuota).SingleAsync(u => u.Username == "admin");
         Assert.NotNull(admin.StorageQuota);
         Assert.Equal(10L * 1024 * 1024 * 1024, admin.StorageQuota.QuotaBytes);
+    }
+
+    /// <summary>Kiểm thử khóa đăng nhập sai 5 lần cho Employee/Technician và miễn khóa tài khoản cho Admin.</summary>
+    [Fact]
+    public async Task Failed_logins_lock_employee_but_not_admin()
+    {
+        using var admin = factory.CreateClient();
+        var adminAuth = await (await admin.PostAsJsonAsync("/api/auth/login", new { username = "admin", password = "Admin@12345" }))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        admin.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminAuth.GetProperty("data").GetProperty("accessToken").GetString());
+
+        var empName = "lockemp" + Guid.NewGuid().ToString("N")[..8];
+        var created = await admin.PostAsJsonAsync("/api/users", new
+        {
+            username = empName,
+            email = empName + "@test.local",
+            fullName = "Lockout Employee",
+            department = "IT",
+            role = "Employee",
+            password = "Test@12345"
+        });
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+
+        using var anon = factory.CreateClient();
+        for (var i = 0; i < 5; i++)
+        {
+            var fail = await anon.PostAsJsonAsync("/api/auth/login", new { username = empName, password = "Wrong@12345" });
+            Assert.Equal(HttpStatusCode.Unauthorized, fail.StatusCode);
+        }
+
+        // Lần thứ 6 dù nhập đúng mật khẩu vẫn bị khóa tạm thời (cơ chế Windows/Linux lockout).
+        var locked = await anon.PostAsJsonAsync("/api/auth/login", new { username = empName, password = "Test@12345" });
+        Assert.Equal(HttpStatusCode.Unauthorized, locked.StatusCode);
+        var lockedMsg = (await locked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString();
+        Assert.Contains("tạm thời bị khóa", lockedMsg);
+
+        // Admin miễn khóa tài khoản (được bảo vệ bằng Rate Limit theo IP): nhập sai 6 lần vẫn đăng nhập đúng được.
+        for (var i = 0; i < 6; i++)
+        {
+            var fail = await anon.PostAsJsonAsync("/api/auth/login", new { username = "admin", password = "Wrong@12345" });
+            Assert.Equal(HttpStatusCode.Unauthorized, fail.StatusCode);
+        }
+
+        var adminOk = await anon.PostAsJsonAsync("/api/auth/login", new { username = "admin", password = "Admin@12345" });
+        Assert.Equal(HttpStatusCode.OK, adminOk.StatusCode);
     }
 }

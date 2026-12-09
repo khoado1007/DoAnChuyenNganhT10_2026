@@ -12,6 +12,10 @@ services:
         value: Production
       - key: Simulation__UseAgent
         value: "false"
+      - key: Simulation__BlobStorage
+        value: Database
+      - key: PasswordPolicy__ExpiryScanMinutes
+        value: "0"
       - key: Database__InitializeOnStartup
         value: "true"
       - key: FileStorage__RootPath

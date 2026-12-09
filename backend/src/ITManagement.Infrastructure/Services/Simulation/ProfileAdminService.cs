@@ -1,7 +1,7 @@
 using ITManagement.Application.Common.Interfaces;
 using ITManagement.Application.Contracts.Simulation;
 using ITManagement.Application.Services;
-using ITManagement.Domain.Entities.Simulation;
+using ITManagement.Domain.Common;
 using ITManagement.Domain.Enums;
 using ITManagement.Domain.Exceptions;
 using ITManagement.Infrastructure.Persistence;
@@ -15,6 +15,7 @@ namespace ITManagement.Infrastructure.Services.Simulation;
 internal sealed class ProfileAdminService(
     AppDbContext db,
     ICurrentUserService current,
+    IAuditRecorder auditRecorder,
     TimeProvider clock) : IProfileAdminService
 {
     /// <inheritdoc />
@@ -72,6 +73,7 @@ internal sealed class ProfileAdminService(
             ?? throw new NotFoundException("LocalProfile", profileId);
 
         var owner = await db.LockRequiredUserAsync(profile.UserId, ct);
+        var previousLimit = owner.FileCountLimit;
         owner.FileCountLimit = maxFiles;
 
         // Đồng bộ MaxFiles xuống toàn bộ hồ sơ của cùng nhân viên trên các máy.
@@ -79,13 +81,13 @@ internal sealed class ProfileAdminService(
             .Where(p => p.UserId == owner.Id)
             .ExecuteUpdateAsync(set => set.SetProperty(p => p.MaxFiles, maxFiles), ct);
 
-        db.AppAuditEvents.Add(new AppAuditEvent
-        {
-            ActorId = current.UserId,
-            Action = "ProfileQuotaUpdated",
-            ResourceId = profile.Id,
-            CreatedAt = clock.GetUtcNow().UtcDateTime
-        });
+        auditRecorder.Record(
+            current.UserId,
+            AuditActions.ProfileQuotaUpdated,
+            profile.Id,
+            $"{owner.Username} · {owner.FullName}",
+            $"Hạn mức: {previousLimit} → {maxFiles} file",
+            clock.GetUtcNow().UtcDateTime);
 
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);

@@ -371,8 +371,16 @@ namespace ITManagement.Infrastructure.Persistence.PostgreSqlMigrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Details")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
                     b.Property<Guid>("ResourceId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("TargetLabel")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
 
                     b.HasKey("Id");
 
@@ -537,6 +545,37 @@ namespace ITManagement.Infrastructure.Persistence.PostgreSqlMigrations
                         .IsUnique();
 
                     b.ToTable("profile_files", (string)null);
+                });
+
+            modelBuilder.Entity("ITManagement.Domain.Entities.Simulation.ProfileFileBlob", b =>
+                {
+                    b.Property<string>("StorageKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("AssetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Content")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ProfileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("StorageKey");
+
+                    b.HasIndex("ProfileId");
+
+                    b.HasIndex("AssetId", "UserId", "ProfileId");
+
+                    b.ToTable("profile_file_blobs", (string)null);
                 });
 
             modelBuilder.Entity("ITManagement.Domain.Entities.Simulation.ProfileOperation", b =>
@@ -712,10 +751,10 @@ namespace ITManagement.Infrastructure.Persistence.PostgreSqlMigrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<Guid?>("AssignedToUserId")
+                    b.Property<Guid?>("AssetId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid?>("AssetId")
+                    b.Property<Guid?>("AssignedToUserId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("Category")
@@ -769,9 +808,9 @@ namespace ITManagement.Infrastructure.Persistence.PostgreSqlMigrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("AssignedToUserId");
-
                     b.HasIndex("AssetId");
+
+                    b.HasIndex("AssignedToUserId");
 
                     b.HasIndex("CreatedByUserId");
 
@@ -1250,6 +1289,15 @@ namespace ITManagement.Infrastructure.Persistence.PostgreSqlMigrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("ITManagement.Domain.Entities.Simulation.ProfileFileBlob", b =>
+                {
+                    b.HasOne("ITManagement.Domain.Entities.Simulation.LocalProfile", null)
+                        .WithMany()
+                        .HasForeignKey("ProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("ITManagement.Domain.Entities.Simulation.ProfileOperation", b =>
                 {
                     b.HasOne("ITManagement.Domain.Entities.Simulation.LocalProfile", null)
@@ -1283,14 +1331,14 @@ namespace ITManagement.Infrastructure.Persistence.PostgreSqlMigrations
 
             modelBuilder.Entity("ITManagement.Domain.Entities.Ticket.Ticket", b =>
                 {
-                    b.HasOne("ITManagement.Domain.Entities.User.AppUser", "AssignedTo")
-                        .WithMany("AssignedTickets")
-                        .HasForeignKey("AssignedToUserId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
                     b.HasOne("ITManagement.Domain.Entities.Asset.Asset", "Asset")
                         .WithMany()
                         .HasForeignKey("AssetId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ITManagement.Domain.Entities.User.AppUser", "AssignedTo")
+                        .WithMany("AssignedTickets")
+                        .HasForeignKey("AssignedToUserId")
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("ITManagement.Domain.Entities.User.AppUser", "CreatedBy")

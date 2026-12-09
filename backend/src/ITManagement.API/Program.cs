@@ -3,6 +3,7 @@ using ITManagement.API.Middleware;
 using ITManagement.Application;
 using ITManagement.Infrastructure;
 using ITManagement.Infrastructure.Persistence;
+using Microsoft.AspNetCore.HttpOverrides;
 using Serilog;
 
 // Nạp biến môi trường phát triển cục bộ (.env / .env.local) trước khi dựng cấu hình ASP.NET Core.
@@ -18,6 +19,14 @@ Log.Logger = new LoggerConfiguration()
     .CreateLogger();
 builder.Host.UseSerilog();
 
+// Tin cậy header X-Forwarded-For / X-Forwarded-Proto từ Reverse Proxy (Nginx / Render) để Rate Limiter đọc đúng IP thật.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 // Đăng ký các tầng kiến trúc (Application & Infrastructure).
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
@@ -29,11 +38,13 @@ builder.Services
     .AddJwtAuthentication(builder.Configuration)
     .AddAuthorizationPolicies()
     .AddApiCors(builder.Configuration)
-    .AddApiRateLimiting();
+    .AddApiRateLimiting(builder.Configuration);
 
 var app = builder.Build();
+app.WarnIfRemoteDatabaseInDevelopment();
 
 // Cấu hình chuỗi middleware HTTP.
+app.UseForwardedHeaders();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
 if (app.Environment.IsDevelopment())
@@ -49,7 +60,7 @@ app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
 
-app.MapGet("/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
+app.MapHealthEndpoint();
 app.MapControllers();
 
 // Chỉ tự động migrate & seed khi được bật rõ ràng qua cấu hình Database:InitializeOnStartup.

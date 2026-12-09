@@ -98,7 +98,16 @@ public sealed class ServerSimulationTests(ServerApiFactory factory) : IClassFixt
         Assert.Empty(desktop.GetProperty("files").EnumerateArray());
         Assert.Equal(1, desktop.GetProperty("quota").GetProperty("usedFiles").GetInt32());
         Assert.Equal(HttpStatusCode.NotFound, (await Op(second, machine, new { kind = "read", fileId, requestId = Guid.NewGuid() })).StatusCode);
-        var details = await Data(await second.GetAsync(route + "/file-details"));
+        // Employee khác chỉ thấy metadata và lịch sử của chính mình trên máy (bảo vệ quyền riêng tư).
+        var employeeDetails = await Data(await second.GetAsync(route + "/file-details"));
+        Assert.Empty(employeeDetails.GetProperty("files").GetProperty("items").EnumerateArray());
+        Assert.Empty(employeeDetails.GetProperty("history").GetProperty("items").EnumerateArray());
+        await Data(await second.PostAsJsonAsync(route + "/logout", new { }));
+
+        // Admin (hoặc Technician) khi đăng nhập máy xem được toàn bộ metadata & lịch sử của máy.
+        var adminSession = await Data(await a.PostAsJsonAsync(route + "/sessions", new { }));
+        a.DefaultRequestHeaders.Add("X-Device-Session", adminSession.GetProperty("sessionId").GetString());
+        var details = await Data(await a.GetAsync(route + "/file-details"));
         var file = Assert.Single(details.GetProperty("files").GetProperty("items").EnumerateArray());
         Assert.Equal("final.txt", file.GetProperty("name").GetString());
         Assert.Equal(5, file.GetProperty("sizeBytes").GetInt64());
@@ -232,9 +241,9 @@ public sealed class ServerSimulationTests(ServerApiFactory factory) : IClassFixt
         using var scope = factory.Services.CreateScope(); var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var row = await db.ProfileFiles.AsNoTracking().SingleAsync(f => f.Id == fileId);
         Assert.NotNull(row.StorageKey);
-        var file = Directory.GetFiles(Path.Combine(factory.StorageRoot,"simulation"), row.StorageKey!, SearchOption.AllDirectories).Single();
-        Assert.Equal("keep", await File.ReadAllTextAsync(file));
-        File.Move(file, file + ".unavailable");
+        var blob = await db.ProfileFileBlobs.AsNoTracking().SingleAsync(b => b.StorageKey == row.StorageKey);
+        Assert.Equal("keep", Encoding.UTF8.GetString(blob.Content));
+        await db.ProfileFileBlobs.Where(b => b.StorageKey == row.StorageKey).ExecuteDeleteAsync();
         Assert.Equal(HttpStatusCode.Conflict, (await Op(e, asset, new { kind = "read", requestId = Guid.NewGuid(), fileId })).StatusCode);
         Assert.True(await db.ProfileFiles.AnyAsync(f => f.Id == fileId));
         Assert.Equal(1, (await db.LocalProfiles.AsNoTracking().SingleAsync(p => p.Id == profileId)).UsedFiles);
@@ -250,19 +259,55 @@ public sealed class ServerSimulationTests(ServerApiFactory factory) : IClassFixt
     }
 
     [Fact]
-    public async Task Failed_blob_write_never_commits_file_quota_or_operation()
+    public async Task Failed_blob_write_never_commits_and_recycle_bin_limit_with_purge_works()
     {
-        var (admin, employee, asset, _, user) = await Setup(); using var a = admin; using var e = employee;
+        var (admin, employee, asset, _, _) = await Setup(); using var a = admin; using var e = employee;
         var snapshot = await Data(await e.GetAsync($"/api/machines/{asset}/profile"));
         var profileId = snapshot.GetProperty("profileId").GetGuid();
-        var parent = Path.Combine(factory.StorageRoot, "simulation", asset.ToString("N"));
-        Directory.CreateDirectory(parent);
-        await File.WriteAllTextAsync(Path.Combine(parent, user.ToString("N")), "block directory creation");
-        var requestId = Guid.NewGuid();
-        Assert.Equal(HttpStatusCode.InternalServerError, (await Op(e, asset, new { kind = "create", requestId, folder = "Desktop", name = "no.txt" })).StatusCode);
-        using var scope = factory.Services.CreateScope(); var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        Assert.False(await db.ProfileFiles.AnyAsync(f => f.ProfileId == profileId));
-        Assert.False(await db.ProfileOperations.AnyAsync(o => o.ProfileId == profileId && o.RequestId == requestId));
-        Assert.Equal(0, (await db.LocalProfiles.AsNoTracking().SingleAsync(p => p.Id == profileId)).UsedFiles);
+
+        // Nội dung Base64 không hợp lệ không được phép commit file/blob/quota/operation.
+        var badRequestId = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Op(e, asset, new { kind = "create", requestId = badRequestId, folder = "Desktop", name = "no.txt", contentBase64 = "!!!not-base64!!!" })).StatusCode);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.False(await db.ProfileFiles.AnyAsync(f => f.ProfileId == profileId));
+            Assert.False(await db.ProfileFileBlobs.AnyAsync(b => b.ProfileId == profileId));
+            Assert.False(await db.ProfileOperations.AnyAsync(o => o.ProfileId == profileId && o.RequestId == badRequestId));
+            Assert.Equal(0, (await db.LocalProfiles.AsNoTracking().SingleAsync(p => p.Id == profileId)).UsedFiles);
+        }
+
+        // Sửa nội dung TXT phải xóa blob cũ không còn tham chiếu; giới hạn Thùng rác 10 file và xóa vĩnh viễn giải phóng blob.
+        var created = await Data(await Op(e, asset, new { kind = "create", requestId = Guid.NewGuid(), folder = "Desktop", name = "edit.txt", contentBase64 = Convert.ToBase64String("v1"u8.ToArray()) }));
+        var editId = created.GetProperty("files")[0].GetProperty("fileId").GetGuid();
+        await Data(await Op(e, asset, new { kind = "write", requestId = Guid.NewGuid(), fileId = editId, contentBase64 = Convert.ToBase64String("v2"u8.ToArray()) }));
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal(1, await db.ProfileFileBlobs.CountAsync(b => b.ProfileId == profileId));
+        }
+
+        await Data(await Op(e, asset, new { kind = "delete", requestId = Guid.NewGuid(), fileId = editId }));
+        for (var i = 0; i < 9; i++)
+        {
+            var c = await Data(await Op(e, asset, new { kind = "create", requestId = Guid.NewGuid(), folder = "Desktop", name = $"t{i}.txt", contentBase64 = "eA==" }));
+            var id = c.GetProperty("files").EnumerateArray().Single(f => f.GetProperty("name").GetString() == $"t{i}.txt").GetProperty("fileId").GetGuid();
+            await Data(await Op(e, asset, new { kind = "delete", requestId = Guid.NewGuid(), fileId = id }));
+        }
+
+        var extra = await Data(await Op(e, asset, new { kind = "create", requestId = Guid.NewGuid(), folder = "Desktop", name = "overflow.txt", contentBase64 = "eA==" }));
+        var overflowId = extra.GetProperty("files").EnumerateArray().Single(f => f.GetProperty("name").GetString() == "overflow.txt").GetProperty("fileId").GetGuid();
+        Assert.Equal(HttpStatusCode.Conflict, (await Op(e, asset, new { kind = "delete", requestId = Guid.NewGuid(), fileId = overflowId })).StatusCode);
+
+        // Xóa vĩnh viễn 1 file trong Thùng rác -> xóa luôn blob và cho phép xóa tiếp file khác.
+        await Data(await Op(e, asset, new { kind = "purge", requestId = Guid.NewGuid(), fileId = editId }));
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.False(await db.ProfileFiles.AnyAsync(f => f.Id == editId));
+            Assert.Equal(10, await db.ProfileFileBlobs.CountAsync(b => b.ProfileId == profileId));
+        }
+
+        await Data(await Op(e, asset, new { kind = "delete", requestId = Guid.NewGuid(), fileId = overflowId }));
     }
 }

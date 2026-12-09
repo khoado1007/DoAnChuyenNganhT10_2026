@@ -1,6 +1,7 @@
 using ITManagement.Application.Common.Interfaces;
 using ITManagement.Application.Contracts.Assets;
 using ITManagement.Application.Services;
+using ITManagement.Domain.Common;
 using ITManagement.Domain.Entities.Asset;
 using ITManagement.Domain.Enums;
 using ITManagement.Domain.Exceptions;
@@ -15,6 +16,8 @@ namespace ITManagement.Infrastructure.Services;
 public sealed class AssignmentService(
     AppDbContext db,
     ICurrentUserService current,
+    IDeviceSessionTerminator sessionTerminator,
+    IAuditRecorder auditRecorder,
     TimeProvider? clock = null) : IAssignmentService
 {
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
@@ -30,6 +33,11 @@ public sealed class AssignmentService(
         var hasActiveAssignment = await db.AssetAssignments.AnyAsync(
             a => a.AssetId == assetId && a.Status == AssignmentStatus.Active,
             ct);
+
+        if (asset.LockState != MachineLockState.Unlocked)
+        {
+            throw new BusinessRuleException("Không thể cấp phát thiết bị đang bị khóa bảo mật. Vui lòng mở khóa máy trước.");
+        }
 
         if (asset.Status != AssetStatus.Available || hasActiveAssignment)
         {
@@ -56,6 +64,14 @@ public sealed class AssignmentService(
         db.AssetAssignments.Add(row);
         asset.Status = AssetStatus.Assigned;
         asset.UpdatedAt = now;
+
+        auditRecorder.Record(
+            current.UserId,
+            AuditActions.AssetAssigned,
+            asset.Id,
+            $"{asset.AssetCode} · {asset.Name}",
+            $"Bàn giao cho {user.Username} ({user.FullName})",
+            now);
 
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -91,6 +107,26 @@ public sealed class AssignmentService(
 
         asset.Status = AssetStatus.Available;
         asset.UpdatedAt = now;
+
+        // Khi thu hồi (Revoke), đóng ngay phiên làm việc đang mở của nhân viên bị thu hồi trên máy đó.
+        if (revoke)
+        {
+            await sessionTerminator.TerminateForUserOnAssetAsync(row.UserId, assetId, now, ct);
+        }
+
+        var assignee = await db.AppUsers.IgnoreQueryFilters().AsNoTracking()
+            .Where(u => u.Id == row.UserId)
+            .Select(u => new { u.Username, u.FullName })
+            .SingleOrDefaultAsync(ct);
+
+        var holderLabel = assignee is not null ? $"{assignee.Username} ({assignee.FullName})" : row.UserId.ToString("N")[..8];
+        auditRecorder.Record(
+            current.UserId,
+            revoke ? AuditActions.AssetRevoked : AuditActions.AssetReturned,
+            asset.Id,
+            $"{asset.AssetCode} · {asset.Name}",
+            revoke ? $"Thu hồi từ {holderLabel}" : $"Hoàn trả từ {holderLabel}",
+            now);
 
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);

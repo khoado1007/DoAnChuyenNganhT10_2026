@@ -30,6 +30,15 @@ export const ASSET_STATUS_LABELS: Record<AssetStatus, string> = {
   Disabled: 'Vô hiệu hóa',
 };
 
+/** Màu Tag Ant Design theo vòng đời tài sản (nguồn duy nhất cho `AssetStatusTag`). */
+export const ASSET_STATUS_COLORS: Record<AssetStatus, string> = {
+  Available: 'green',
+  Assigned: 'blue',
+  UnderMaintenance: 'orange',
+  Retired: 'default',
+  Disabled: 'red',
+};
+
 /**
  * Nhãn trạng thái tài sản trong không gian làm việc máy (`MachineWorkspace`).
  * Giữ nguyên cách diễn đạt `'Đã bàn giao'` và `'Mô phỏng'` theo giao diện người dùng hiện có.

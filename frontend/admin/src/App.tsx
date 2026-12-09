@@ -64,7 +64,7 @@ export default function App() {
       <div className="session-loading">
         <Alert type="error" showIcon message={error} />
         <Button onClick={retry}>Thử lại</Button>
-        <Button type="text" onClick={() => void logout()}>
+        <Button type="text" onClick={() => void logout(true)}>
           Về đăng nhập
         </Button>
       </div>
@@ -75,6 +75,7 @@ export default function App() {
     return (
       <LoginPage
         isAdminRoute={isAdminPath(path)}
+        onNavigate={navigate}
         onLogin={value => {
           setUser(value);
           navigate(destinationAfterLogin(path, value.role), true);
@@ -109,6 +110,7 @@ export default function App() {
       <AdminPreviewPage
         user={user}
         onLogout={() => void logout()}
+        onOpenMachines={() => navigate('/employee')}
         section={route.section}
         setSection={section => navigate(section === 'overview' ? '/admin' : `/admin/${section}`)}
       />

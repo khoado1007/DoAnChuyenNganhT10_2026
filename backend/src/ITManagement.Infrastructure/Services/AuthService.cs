@@ -8,6 +8,7 @@ using ITManagement.Domain.Exceptions;
 using ITManagement.Domain.Interfaces.Repositories;
 using ITManagement.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 
 namespace ITManagement.Infrastructure.Services;
 
@@ -22,6 +23,7 @@ public sealed class AuthService(
     ICurrentUserService currentUser,
     AppDbContext db,
     IPasswordPolicyService passwords,
+    IDeviceSessionTerminator sessionTerminator,
     TimeProvider clock) : IAuthService
 {
     private const string AllowedDomainName = "COMPANY";
@@ -31,9 +33,9 @@ public sealed class AuthService(
     /// <inheritdoc />
     public async Task ChangePasswordAsync(ChangePasswordRequest request, CancellationToken ct = default)
     {
-        if (!currentUser.IsAuthenticated || currentUser.UserId is not Guid id || currentUser.Role != UserRole.Employee)
+        if (!currentUser.IsAuthenticated || currentUser.UserId is not Guid id)
         {
-            throw new AuthenticationRequiredException("Vui lòng đăng nhập tài khoản nhân viên.");
+            throw new AuthenticationRequiredException("Vui lòng đăng nhập.");
         }
 
         if (request.NewPassword != request.ConfirmPassword)
@@ -49,7 +51,7 @@ public sealed class AuthService(
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
         var user = await db.LockUserAsync(id, ct);
-        if (user is null || user.Status != UserStatus.Active || user.Role != UserRole.Employee)
+        if (user is null || user.Status != UserStatus.Active)
         {
             throw new AuthenticationRequiredException("Phiên đăng nhập không còn hợp lệ.");
         }
@@ -66,9 +68,17 @@ public sealed class AuthService(
             throw new BusinessRuleException(message);
         }
 
-        user.CompletePasswordChange();
+        if (user.Role == UserRole.Employee)
+        {
+            user.CompletePasswordChange();
+        }
+
+        var now = Now;
         user.SecurityVersion++;
-        user.UpdatedAt = Now;
+        user.UpdatedAt = now;
+
+        // Đóng toàn bộ phiên máy đang mở sau khi đổi mật khẩu để buộc xác thực lại.
+        await sessionTerminator.TerminateForUserAsync(user.Id, now, ct);
 
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -81,14 +91,34 @@ public sealed class AuthService(
         var login = ParseLoginUsername(request.Username);
 
         var identity = await userManager.FindByNameAsync(login);
-        if (identity is null
-            || !await userManager.CheckPasswordAsync(identity, request.Password)
-            || await userManager.IsLockedOutAsync(identity))
+        if (identity is null)
         {
             throw InvalidCredentials();
         }
 
         var known = await users.GetByIdentityIdAsync(identity.Id, ct) ?? throw InvalidCredentials();
+        var isAdmin = known.Role == UserRole.Admin;
+
+        // Mô phỏng cơ chế Windows/Linux: khóa tạm thời khi nhập sai liên tiếp đối với Employee/Technician;
+        // tài khoản Admin miễn khóa tài khoản để chống DoS quản trị gốc và được bảo vệ bằng Rate Limit theo IP.
+        if (!isAdmin && await userManager.IsLockedOutAsync(identity))
+        {
+            throw AccountTemporarilyLocked(identity.LockoutEnd);
+        }
+
+        if (!await userManager.CheckPasswordAsync(identity, request.Password))
+        {
+            if (!isAdmin)
+            {
+                await userManager.AccessFailedAsync(identity);
+                if (await userManager.IsLockedOutAsync(identity))
+                {
+                    throw AccountTemporarilyLocked(identity.LockoutEnd);
+                }
+            }
+
+            throw InvalidCredentials();
+        }
 
         // Đánh giá khóa quá hạn 7 ngày trước khi cấp token mới.
         await passwords.ExpireAsync(known.Id, ct);
@@ -101,6 +131,11 @@ public sealed class AuthService(
         if (!await userManager.CheckPasswordAsync(identity, request.Password) || user.Status != UserStatus.Active)
         {
             throw InvalidCredentials();
+        }
+
+        if (!isAdmin && identity.AccessFailedCount > 0)
+        {
+            await userManager.ResetAccessFailedCountAsync(identity);
         }
 
         user.RecordPasswordLogin(Now);
@@ -160,4 +195,12 @@ public sealed class AuthService(
 
     private static AuthenticationRequiredException InvalidCredentials() =>
         new("Tên đăng nhập hoặc mật khẩu không hợp lệ.");
+
+    private AuthenticationRequiredException AccountTemporarilyLocked(DateTimeOffset? lockoutEnd)
+    {
+        var remainingMinutes = lockoutEnd.HasValue
+            ? Math.Max(1, (int)Math.Ceiling((lockoutEnd.Value.UtcDateTime - Now).TotalMinutes))
+            : 5;
+        return new($"Tài khoản tạm thời bị khóa do nhập sai mật khẩu quá nhiều lần. Vui lòng thử lại sau {remainingMinutes} phút.");
+    }
 }

@@ -1,4 +1,4 @@
-/** Bao thư phản hồi chuẩn từ API backend. */
+/** API backend. */
 export interface ApiResponse<T> {
   success: boolean;
   message: string;
@@ -6,7 +6,7 @@ export interface ApiResponse<T> {
   errors: Record<string, string[]> | null;
 }
 
-/** Kết quả phân trang chuẩn trả về từ các endpoint danh sách. */
+/**  endpoint danh sách. */
 export interface PagedResult<T> {
   items: T[];
   page: number;

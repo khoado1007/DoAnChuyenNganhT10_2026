@@ -15,6 +15,7 @@ public class AppDbContext : IdentityDbContext<IdentityUser>
     public DbSet<Domain.Entities.Simulation.DeviceAccessGrant> DeviceAccessGrants => Set<Domain.Entities.Simulation.DeviceAccessGrant>();
     public DbSet<Domain.Entities.Simulation.DeviceSession> DeviceSessions => Set<Domain.Entities.Simulation.DeviceSession>();
     public DbSet<Domain.Entities.Simulation.ProfileFile> ProfileFiles => Set<Domain.Entities.Simulation.ProfileFile>();
+    public DbSet<Domain.Entities.Simulation.ProfileFileBlob> ProfileFileBlobs => Set<Domain.Entities.Simulation.ProfileFileBlob>();
     public DbSet<Domain.Entities.Simulation.ProfileOperation> ProfileOperations => Set<Domain.Entities.Simulation.ProfileOperation>();
     public DbSet<Domain.Entities.Simulation.AppAuditEvent> AppAuditEvents => Set<Domain.Entities.Simulation.AppAuditEvent>();
     /// <summary>Khởi tạo ngữ cảnh dữ liệu với các tùy chọn Entity Framework được cung cấp.</summary>

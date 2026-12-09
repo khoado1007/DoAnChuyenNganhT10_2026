@@ -17,6 +17,8 @@ export interface TicketCommentsSectionProps {
   allowInternal: boolean;
   internal?: boolean;
   onInternalChange?: (checked: boolean) => void;
+  /** Khóa ô bình luận khi ticket đã đóng (`Closed`). */
+  closed?: boolean;
 }
 
 /** Hiển thị danh sách bình luận và ô nhập phản hồi (hỗ trợ ghi chú nội bộ cho đội CNTT). */
@@ -29,6 +31,7 @@ export default function TicketCommentsSection({
   allowInternal,
   internal = false,
   onInternalChange,
+  closed = false,
 }: TicketCommentsSectionProps) {
   const visibleComments = allowInternal ? comments : comments.filter(item => !item.isInternal);
 
@@ -71,7 +74,11 @@ export default function TicketCommentsSection({
         )}
       />
 
-      {allowInternal ? (
+      {closed ? (
+        <Text type="secondary" style={{ display: 'block', marginTop: 8 }}>
+          Yêu cầu hỗ trợ đã đóng; không thể thêm bình luận mới.
+        </Text>
+      ) : allowInternal ? (
         <>
           <Space.Compact style={{ width: '100%', marginTop: 8 }}>
             <TextArea

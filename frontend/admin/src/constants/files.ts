@@ -67,4 +67,5 @@ export const MACHINE_FILE_ACTION_LABELS: Record<string, string> = {
   copy: 'Sao chép',
   delete: 'Chuyển vào thùng rác',
   restore: 'Khôi phục',
+  purge: 'Xóa vĩnh viễn',
 };

@@ -22,15 +22,16 @@ Giao diện sử dụng nhận diện STU, tông xanh dương và nền trắng.
 
 | Phân hệ | Khả năng đã triển khai |
 | --- | --- |
-| Tài sản | Admin tạo và cập nhật thiết bị, quản lý trạng thái, vị trí, bàn giao/trả máy và **khóa/mở khóa bảo mật máy** kèm mã hóa hai chiều dữ liệu nhân viên. |
-| Tài khoản | Admin tạo, khóa, mở khóa và reset mật khẩu Employee/Technician. Nhân viên xem thông tin tài khoản và chủ động đổi mật khẩu. |
+| Tài sản | Admin tạo và cập nhật thiết bị, quản lý trạng thái, vị trí, bàn giao/trả máy, **khóa/mở khóa bảo mật máy** kèm mã hóa hai chiều dữ liệu nhân viên và **xuất báo cáo CSV chuẩn Excel**. |
+| Tài khoản | Admin tạo, khóa, mở khóa và reset mật khẩu Employee/Technician. Cả 3 vai trò (Admin, Technician, Employee) đều chủ động đổi mật khẩu của mình; hỗ trợ chống brute-force kiểu Windows/Linux (khóa tạm thời non-Admin khi sai 5 lần, giới hạn theo IP cho Admin). |
 | Máy mô phỏng | Nhân viên, Admin và Technician chọn máy, đăng nhập vào profile riêng của mình, xem cấu hình, phần mềm và làm việc với tài liệu. |
-| Tài liệu | Tạo và sửa TXT/CSV, nhập tài liệu Office/PDF, đọc hoặc tải xuống, đổi tên, di chuyển, sao chép, đưa vào thùng rác và khôi phục. |
+| Tài liệu | Tạo và sửa TXT/CSV, nhập tài liệu Office/PDF, đọc hoặc tải xuống, đổi tên, di chuyển, sao chép, đưa vào thùng rác (tối đa 10 file), khôi phục và xóa vĩnh viễn. |
 | Quota tài khoản | Admin xem tổng số file của nhân viên trên tất cả máy, số file theo từng máy và điều chỉnh một hạn mức chung. |
 | Phần mềm | Admin khai báo App/Service từng mục hoặc hàng loạt cho một hay nhiều máy. Nhân viên xem danh sách và gửi yêu cầu xóa có Admin xác nhận tại máy. |
-| Nhật ký Admin | Tra cứu lịch sử thay đổi file theo thời gian, người thực hiện và loại thao tác. |
+| Nhật ký Admin | Tra cứu tập trung lịch sử thao tác file, khóa/mở khóa máy, bàn giao/thu hồi thiết bị, quản trị tài khoản và quota (hiển thị rõ đối tượng liên quan & chi tiết, hỗ trợ **xuất CSV**). |
 | Metadata Admin | Tra cứu tên, phần mở rộng, thư mục, dung lượng, chủ sở hữu, máy và loại kho lưu trữ của file. |
-| Yêu cầu hỗ trợ | Employee gửi và theo dõi ticket của mình. Admin xử lý, trao đổi, thêm ghi chú nội bộ và cập nhật trạng thái. |
+| Yêu cầu hỗ trợ | Employee gửi và theo dõi ticket (có thể gắn thiết bị đang hoạt động); Admin quản lý, phân công cho Technician, đóng ticket và **xuất CSV**; Technician xử lý các ticket được phân công tại `/technician`. |
+| Tổng quan Admin | Bảng điều hành ITAM + ITSM: theo dõi nhanh ticket mở/chưa phân công, máy khóa, cảnh báo tài khoản gần chạm quota, thanh tỷ lệ vòng đời thiết bị và top 5 ticket mới nhất. |
 
 ### Luồng Employee
 
@@ -59,6 +60,7 @@ Admin đăng nhập trực tiếp tại `/admin`. Giao diện sử dụng nền 
 | `/machines/{id}/login` | Đăng nhập vào máy đã chọn |
 | `/machines/{id}/desktop` | Desktop/Documents, chi tiết và phần mềm của máy |
 | `/employee/tickets` | Yêu cầu hỗ trợ của nhân viên |
+| `/technician` | Cổng Kỹ thuật viên: xem, trao đổi và xử lý các ticket được phân công |
 | `/admin` | Đăng nhập và tổng quan quản trị |
 | `/admin/assets` | Tài sản, bàn giao và cấu hình mô phỏng |
 | `/admin/users` | Tài khoản nhân viên |
@@ -91,7 +93,7 @@ Khi nghi ngờ lộ tài khoản nhân viên hoặc ID máy, Admin có thể **K
 | Khu vực | Phạm vi hiển thị và quyền sử dụng |
 | --- | --- |
 | Desktop/Documents, thùng rác | File của người đang đăng nhập trên đúng máy đó. Người dùng có thể thao tác với tài liệu của mình. |
-| Chi tiết máy | Thông tin cấu hình và bảng chỉ đọc về file, chủ sở hữu, lịch sử thay đổi của những người đã dùng máy hiện tại. |
+| Chi tiết máy | Thông tin cấu hình và bảng chỉ đọc về file, lịch sử thay đổi (Employee chỉ thấy dữ liệu của chính mình; Admin và Technician thấy toàn bộ máy). |
 | Metadata Admin | Thông tin mô tả file trên các máy, có bộ lọc và phân trang. |
 | Phần mềm | Danh sách App/Service của máy hiện tại. Đường dẫn cài đặt được cung cấp cho Admin. |
 
@@ -110,7 +112,7 @@ Mỗi Employee có mặc định **10 file trên tất cả máy**. File của t
 
 - Tạo, nhập, sao chép và khôi phục cần một suất trống.
 - Sửa nội dung, đổi tên và di chuyển giữ nguyên số file.
-- Đưa file vào thùng rác trả lại một suất quota.
+- Đưa file vào thùng rác trả lại một suất quota; thùng rác giới hạn tối đa **10 file** mỗi tài khoản Employee và hỗ trợ **Xóa vĩnh viễn** để giải phóng dung lượng ngay.
 - App/Service do Admin khai báo được miễn quota tài liệu.
 - Khi Admin hạ hạn mức xuống dưới số đã dùng, tài khoản ở trạng thái vượt quota. Nhân viên cần giảm số file hoặc được Admin tăng hạn mức trước khi thêm file.
 
@@ -136,7 +138,7 @@ Admin khai báo phần mềm trong **Tài sản → Cấu hình mô phỏng** ho
 
 Khi Employee chọn **Yêu cầu xóa**, Admin xác nhận tài khoản ngay trong hộp thoại trên máy đó. Yêu cầu gắn với đúng máy, phần mềm, phiên Employee và phiên bản cấu hình.
 
-Ticket đi theo trạng thái **Mở → Đang xử lý → Đã xử lý → Đóng**. Employee xem ticket của mình. Admin có thể trao đổi và ghi chú nội bộ. Phạm vi hỗ trợ của phiên bản này tập trung vào quy trình ticket giữa Employee và Admin.
+Ticket đi theo trạng thái **Mở → Đang xử lý → Đã xử lý → Đóng** (hỗ trợ mở lại từ Đã xử lý về Đang xử lý). Employee gửi và theo dõi ticket của mình; Admin quản trị toàn bộ và phân công cho **Technician** xử lý tại `/technician`. Ticket đã đóng (`Closed`) khóa chỉnh sửa phân công và bình luận.
 
 ## Công nghệ và kiến trúc
 
@@ -280,7 +282,7 @@ Repository đã cấu hình sẵn `render.yaml`, `backend/src/ITManagement.API/D
      - `VITE_API_BASE_URL` = `https://<ten-service>.onrender.com/api` (có hoặc không có `/api` ở cuối đều được tự chuẩn hóa).
    - Deploy → lấy domain `https://<ten-app>.vercel.app` dán ngược vào `FRONTEND_URL` trên Render (và redeploy/restart nhẹ Render để áp dụng CORS).
 
-> **Lưu ý khi chạy gói Free trên Render:** ổ đĩa container là tạm thời (*ephemeral*), các file người dùng tạo mới trong `/app/storage` sẽ bị xóa nếu container bị restart/redeploy (metadata trên Neon vẫn giữ nguyên). Khi cần lưu file vĩnh viễn trên môi trường production, gắn **Render Persistent Disk** vào `/app/storage` hoặc chuyển lưu blob sang Object Storage (như Cloudflare R2).
+> **Lưu trữ bền vững trên Render Free + Neon:** nội dung file mô phỏng được lưu mặc định dạng `bytea` trong bảng `profile_file_blobs` trên PostgreSQL/Neon (`Simulation__BlobStorage=Database`), đảm bảo file không bao giờ bị mất khi container Render Free ngủ sau 15 phút hoặc redeploy. Worker nền quét hết hạn mật khẩu được đặt `PasswordPolicy__ExpiryScanMinutes=0` trên Render (vì hết hạn 7 ngày vẫn được kiểm tra tức thì lúc đăng nhập và xác thực JWT), giúp Neon Free tự scale-to-zero tiết kiệm hạn mức compute.
 
 ### Cấu hình môi trường
 
@@ -292,7 +294,10 @@ API đọc cấu hình từ `appsettings.json`, `appsettings.Development.json` v
 | `Jwt__Secret` | Khóa ký JWT riêng, tối thiểu 32 byte |
 | `MachineLock__MasterKey` | Khóa chủ bọc DEK khi khóa máy (AES-256-GCM), tối thiểu 32 byte hoặc Base64 32 byte (biến thay thế: `MACHINE_LOCK_MASTER_KEY`) |
 | `Simulation__UseAgent` | `false` cho luồng mô phỏng web |
-| `Simulation__StorageRoot` | Đường dẫn kho tài liệu mô phỏng |
+| `Simulation__BlobStorage` | `Database` (mặc định, lưu `bytea` bền vững trong PostgreSQL) hoặc `Disk` |
+| `Simulation__StorageRoot` | Đường dẫn kho tài liệu mô phỏng khi dùng `Simulation__BlobStorage=Disk` |
+| `PasswordPolicy__ExpiryScanMinutes` | Chu kỳ quét nền quá hạn mật khẩu (mặc định `15` phút; đặt `0` cho môi trường serverless/Neon) |
+| `RateLimiting__LoginPermitLimit` | Số lượt gọi `/api/auth/login` tối đa mỗi phút trên một IP (mặc định `15`) |
 | `FileStorage__RootPath` | Đường dẫn gốc kho lưu trữ file |
 | `Database__InitializeOnStartup` | Bật tự động chạy migration và seed khi khởi động |
 | `SeedAdmin__Password` | Mật khẩu Admin khi khởi tạo database trống mới |

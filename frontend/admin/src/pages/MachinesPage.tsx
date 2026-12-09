@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
-import { DesktopOutlined, LockOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Tag } from 'antd';
+import {
+  CustomerServiceOutlined,
+  SafetyCertificateOutlined,
+  ToolOutlined,
+} from '@ant-design/icons';
+import { Alert, Button, Empty, Skeleton } from 'antd';
 import { clearSession, deviceSessions, getToken } from '../api/auth';
 import { listMachines } from '../api/machines';
 import type { NavigateFn } from '../hooks/usePathname';
@@ -9,6 +13,7 @@ import type { UserResponse } from '../types/auth';
 import type { Machine } from '../types/machine';
 import EmployeeDesktop from './EmployeeDesktop';
 import LoginPage from './LoginPage';
+import MachineCard from './MachineCard';
 import MachineShell from './MachineShell';
 import { useMachineSession } from './useMachineSession';
 
@@ -69,6 +74,7 @@ export default function MachinesPage({ path, navigate, user, onUserChange }: Mac
         session={session}
         user={user}
         openTickets={() => navigate('/employee/tickets')}
+        openPortal={target => navigate(target)}
       />
     );
   }
@@ -78,7 +84,9 @@ export default function MachinesPage({ path, navigate, user, onUserChange }: Mac
       type="error"
       showIcon
       message="Chưa tải được danh sách máy."
+      description="Kiểm tra kết nối máy chủ rồi thử tải lại."
       action={<Button onClick={() => setAttempt(value => value + 1)}>Thử lại</Button>}
+      style={{ marginBottom: 16 }}
     />
   );
 
@@ -120,9 +128,12 @@ export default function MachinesPage({ path, navigate, user, onUserChange }: Mac
                 showIcon
                 message="Đã đổi mật khẩu"
                 description="Hãy đăng nhập lại bằng mật khẩu mới."
+                style={{ marginBottom: 12 }}
               />
             )}
-            {session.error && <Alert type="error" showIcon message={session.error} />}
+            {session.error && (
+              <Alert type="error" showIcon message={session.error} style={{ marginBottom: 12 }} />
+            )}
             {listError}
           </>
         }
@@ -131,66 +142,82 @@ export default function MachinesPage({ path, navigate, user, onUserChange }: Mac
   }
 
   return (
-    <MachineShell>
-      <section className="machine-chooser">
+    <MachineShell
+      actions={
+        <>
+          {user?.role === 'Employee' && (
+            <Button
+              icon={<CustomerServiceOutlined />}
+              onClick={() => navigate('/employee/tickets')}
+            >
+              Yêu cầu hỗ trợ
+            </Button>
+          )}
+          {user?.role === 'Technician' && (
+            <Button icon={<ToolOutlined />} onClick={() => navigate('/technician')}>
+              Cổng kỹ thuật viên
+            </Button>
+          )}
+          {user?.role === 'Admin' && (
+            <Button icon={<SafetyCertificateOutlined />} onClick={() => navigate('/admin')}>
+              Cổng quản trị
+            </Button>
+          )}
+          {!user && (
+            <>
+              <Button icon={<ToolOutlined />} onClick={() => navigate('/technician')}>
+                Cổng kỹ thuật viên
+              </Button>
+              <Button
+                icon={<SafetyCertificateOutlined />}
+                onClick={() => navigate('/admin')}
+              >
+                Cổng quản trị
+              </Button>
+            </>
+          )}
+        </>
+      }
+    >
+      <section className="machine-chooser" aria-labelledby="machine-chooser-title">
         <div className="machine-intro">
-          <span>WORKSTATION / 01</span>
-          <h1>Chọn nơi làm việc của bạn.</h1>
+          <span className="machine-intro-eyebrow">BƯỚC 1 · CHỌN MÁY TRẠM</span>
+          <h1 id="machine-chooser-title">Chọn nơi làm việc của bạn</h1>
           <p>
-            Chọn máy trước khi đăng nhập. Tài khoản đang hoạt động có thể dùng các máy mở. Máy đang
-            bị khóa bảo mật chỉ dành cho Quản trị viên hoặc Kỹ thuật viên.
+            Chọn máy công ty trước khi đăng nhập. Tài khoản đang hoạt động có thể dùng các máy đang
+            mở; máy đang khóa bảo mật chỉ dành cho Quản trị viên hoặc Kỹ thuật viên.
           </p>
         </div>
-        {listStatus === 'loading' && <p role="status">Đang tải danh sách máy…</p>}
+
         {listError}
+
+        {listStatus === 'loading' && (
+          <div className="machine-grid" role="status" aria-label="Đang tải danh sách máy">
+            {[0, 1, 2, 3].map(index => (
+              <div className="machine-card" key={index}>
+                <Skeleton active paragraph={{ rows: 2 }} />
+              </div>
+            ))}
+          </div>
+        )}
+
         {listStatus === 'ready' &&
           (machines.length === 0 ? (
-            <p role="status">Chưa có máy khả dụng.</p>
+            <div className="surface-card">
+              <Empty description="Chưa có máy khả dụng." />
+            </div>
           ) : (
             <div className="machine-grid">
-              {machines.map(machine => {
-                const blockedForEmployee = Boolean(
-                  machine.locked && (!user || user.role === 'Employee'),
-                );
-                return (
-                  <Card
-                    className="machine-card"
-                    key={machine.id}
-                    title={
-                      <>
-                        <DesktopOutlined className="machine-icon" />
-                        <span>{machine.name}</span>
-                      </>
-                    }
-                  >
-                    <p>
-                      {machine.assetCode} <Tag color="blue">Mô phỏng</Tag>{' '}
-                      {machine.locked && (
-                        <Tag color="red" icon={<LockOutlined />}>
-                          Đã khóa
-                        </Tag>
-                      )}
-                    </p>
-                    <Button
-                      type="primary"
-                      block
-                      disabled={blockedForEmployee}
-                      onClick={() => navigate(`/machines/${machine.id}/login`)}
-                    >
-                      {blockedForEmployee ? 'Đã khóa' : 'Chọn máy →'}
-                    </Button>
-                    {blockedForEmployee && (
-                      <Button
-                        type="link"
-                        block
-                        onClick={() => navigate(`/machines/${machine.id}/login`)}
-                      >
-                        Đăng nhập quản trị →
-                      </Button>
-                    )}
-                  </Card>
-                );
-              })}
+              {machines.map(machine => (
+                <MachineCard
+                  key={machine.id}
+                  machine={machine}
+                  blockedForEmployee={Boolean(
+                    machine.locked && (!user || user.role === 'Employee'),
+                  )}
+                  onSelect={id => navigate(`/machines/${id}/login`)}
+                />
+              ))}
             </div>
           ))}
       </section>

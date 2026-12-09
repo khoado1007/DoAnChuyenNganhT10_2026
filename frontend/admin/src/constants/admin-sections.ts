@@ -10,7 +10,14 @@ export type AdminSection =
   | 'files-admin';
 
 /** Khóa biểu tượng trừu tượng dùng để ánh xạ sang icon Ant Design trong `AdminLayout`. */
-export type AdminSectionIconKey = 'appstore' | 'file-search' | 'laptop' | 'team';
+export type AdminSectionIconKey =
+  | 'appstore'
+  | 'customer-service'
+  | 'laptop'
+  | 'pie-chart'
+  | 'team'
+  | 'audit'
+  | 'folder-open';
 
 /** Siêu dữ liệu đăng ký tập trung cho mỗi phân mục quản trị. */
 export interface AdminSectionMeta {
@@ -28,12 +35,12 @@ export interface AdminSectionMeta {
  */
 export const ADMIN_SECTIONS: readonly AdminSectionMeta[] = [
   { key: 'overview', title: 'Tổng quan', group: 'KHÔNG GIAN LÀM VIỆC', iconKey: 'appstore' },
-  { key: 'tickets', title: 'Yêu cầu hỗ trợ', group: 'DỊCH VỤ CNTT', iconKey: 'file-search' },
+  { key: 'tickets', title: 'Yêu cầu hỗ trợ', group: 'DỊCH VỤ CNTT', iconKey: 'customer-service' },
   { key: 'assets', title: 'Tài sản', group: 'QUẢN LÝ TÀI SẢN', iconKey: 'laptop' },
-  { key: 'quotas', title: 'Quota tài khoản', group: 'QUẢN TRỊ', iconKey: 'laptop' },
+  { key: 'quotas', title: 'Quota tài khoản', group: 'QUẢN TRỊ', iconKey: 'pie-chart' },
   { key: 'users', title: 'Tài khoản', group: 'QUẢN TRỊ', iconKey: 'team' },
-  { key: 'audit-log', title: 'Nhật ký thao tác', group: 'QUẢN TRỊ', iconKey: 'file-search' },
-  { key: 'files-admin', title: 'Metadata file', group: 'QUẢN TRỊ', iconKey: 'file-search' },
+  { key: 'audit-log', title: 'Nhật ký thao tác', group: 'QUẢN TRỊ', iconKey: 'audit' },
+  { key: 'files-admin', title: 'Metadata file', group: 'QUẢN TRỊ', iconKey: 'folder-open' },
   { key: 'agents', title: 'Agent', group: 'QUẢN TRỊ', iconKey: 'laptop', hiddenInNav: true },
 ];
 

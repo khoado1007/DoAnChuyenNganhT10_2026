@@ -71,14 +71,32 @@ export default function CreateTicketModal({
         <Form.Item
           name="title"
           label="Tiêu đề"
-          rules={[{ required: true, min: 5, max: 500, message: 'Tiêu đề tối thiểu 5 ký tự.' }]}
+          rules={[
+            { required: true, whitespace: true, message: 'Vui lòng nhập tiêu đề.' },
+            {
+              validator: (_, value?: string) =>
+                !value || value.trim().length >= 5
+                  ? Promise.resolve()
+                  : Promise.reject(new Error('Tiêu đề tối thiểu 5 ký tự (không tính khoảng trắng).')),
+            },
+            { max: 500, message: 'Tiêu đề tối đa 500 ký tự.' },
+          ]}
         >
           <Input maxLength={500} placeholder="Ví dụ: Máy tính không kết nối được mạng" />
         </Form.Item>
         <Form.Item
           name="description"
           label="Mô tả sự cố"
-          rules={[{ required: true, min: 10, max: 4000, message: 'Mô tả tối thiểu 10 ký tự.' }]}
+          rules={[
+            { required: true, whitespace: true, message: 'Vui lòng nhập mô tả sự cố.' },
+            {
+              validator: (_, value?: string) =>
+                !value || value.trim().length >= 10
+                  ? Promise.resolve()
+                  : Promise.reject(new Error('Mô tả tối thiểu 10 ký tự (không tính khoảng trắng).')),
+            },
+            { max: 4000, message: 'Mô tả tối đa 4000 ký tự.' },
+          ]}
         >
           <TextArea
             rows={4}

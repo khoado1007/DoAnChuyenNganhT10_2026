@@ -32,8 +32,8 @@ public sealed record AssetQuery(
     [StringLength(100)] string? Search = null,
     [EnumDataType(typeof(AssetStatus))] AssetStatus? Status = null);
 
-/// <summary>Dữ liệu rút gọn của thiết bị phục vụ dropdown/bộ lọc.</summary>
-public sealed record AssetLookupResponse(Guid Id, string AssetCode, string Name, string Status);
+/// <summary>Dữ liệu rút gọn của thiết bị phục vụ dropdown/bộ lọc và khai báo phần mềm hàng loạt.</summary>
+public sealed record AssetLookupResponse(Guid Id, string AssetCode, string Name, AssetType Type, string Status);
 
 /// <summary>Thông tin chi tiết thiết bị CNTT kèm trạng thái khóa bảo mật.</summary>
 public sealed record AssetResponse(

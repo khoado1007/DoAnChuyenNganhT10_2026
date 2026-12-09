@@ -106,6 +106,7 @@ export function useTicketList(options: UseTicketListOptions = {}) {
     setNotice,
     draft,
     setDraft,
+    applied,
     search,
     reset,
     reload,

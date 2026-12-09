@@ -1,9 +1,11 @@
 import { useState } from 'react';
-import { Alert, Button, Input, Popconfirm, Space, Table, Typography, type FormInstance } from 'antd';
+import { KeyOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Alert, Button, Input, Popconfirm, Space, Table, type FormInstance } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { createUser, listUsers, resetUserPassword, updateUser } from '../api/users';
-import { UserStatusTag } from '../components/StatusTags';
-import { INITIAL_USER_PASSWORD, USER_ROLE_LABELS } from '../constants/users';
+import PageHeader from '../components/PageHeader';
+import { UserRoleTag, UserStatusTag } from '../components/StatusTags';
+import { INITIAL_USER_PASSWORD } from '../constants/users';
 import { isDemoMode } from '../demo/mode';
 import { useAsyncData } from '../hooks/useAsyncData';
 import type { PagedResult } from '../types/api';
@@ -77,7 +79,7 @@ export default function UsersPage() {
     try {
       await resetUserPassword(row.id);
       setNotice(
-        `Đã reset ${row.username} về ${INITIAL_USER_PASSWORD}. Phiên cũ bị thu hồi; trạng thái khóa được giữ nguyên.`,
+        `Đã đặt lại mật khẩu ${row.username} về ${INITIAL_USER_PASSWORD}. Phiên cũ bị thu hồi; trạng thái khóa được giữ nguyên.`,
       );
       reload();
     } catch (cause) {
@@ -88,40 +90,59 @@ export default function UsersPage() {
   }
 
   const columns: ColumnsType<UserResponse> = [
-    { title: 'Tên đăng nhập', dataIndex: 'username' },
-    { title: 'Họ và tên', dataIndex: 'fullName' },
+    {
+      title: 'Tên đăng nhập',
+      dataIndex: 'username',
+      width: 150,
+      render: (value: string) => <span className="mono-code">{value}</span>,
+    },
+    {
+      title: 'Họ và tên',
+      dataIndex: 'fullName',
+      render: (value: string) => <strong>{value}</strong>,
+    },
     { title: 'Email', dataIndex: 'email' },
-    { title: 'Phòng ban', dataIndex: 'department' },
+    {
+      title: 'Phòng ban',
+      dataIndex: 'department',
+      render: (value: string | null) => value || '—',
+    },
     {
       title: 'Vai trò',
       dataIndex: 'role',
-      render: (role: UserRole) => USER_ROLE_LABELS[role],
+      width: 135,
+      render: (role: UserRole) => <UserRoleTag role={role} />,
     },
     {
       title: 'Trạng thái',
       dataIndex: 'status',
+      width: 135,
       render: (status: UserStatus) => <UserStatusTag status={status} />,
     },
     {
       title: 'Thao tác',
       key: 'actions',
+      width: 220,
+      align: 'right',
       render: (_, row) => (
-        <Space wrap>
-          <Button disabled={row.role === 'Admin'} onClick={() => openForm(row)}>
+        <Space size={6}>
+          <Button size="small" disabled={row.role === 'Admin'} onClick={() => openForm(row)}>
             Chỉnh sửa
           </Button>
           <Popconfirm
-            title={`Reset mật khẩu ${row.username}?`}
-            description={`Mật khẩu mới: ${INITIAL_USER_PASSWORD}, thu hồi phiên cũ. Không tự mở khóa tài khoản.`}
-            okText="Reset"
+            title={`Đặt lại mật khẩu cho ${row.username}?`}
+            description={`Mật khẩu mới: ${INITIAL_USER_PASSWORD}, thu hồi toàn bộ phiên cũ.`}
+            okText="Đặt lại"
             cancelText="Hủy"
             onConfirm={() => void handleResetPassword(row)}
           >
             <Button
+              size="small"
+              icon={<KeyOutlined />}
               disabled={row.role === 'Admin' || isDemoMode || resetting !== null}
               loading={resetting === row.id}
             >
-              Reset mật khẩu
+              Reset MK
             </Button>
           </Popconfirm>
         </Space>
@@ -131,51 +152,74 @@ export default function UsersPage() {
 
   return (
     <main className="page-content">
-      <div className="page-heading">
-        <div>
-          <Typography.Title level={1}>Tài khoản</Typography.Title>
-          <Typography.Text>
-            Quản lý nhân viên và kỹ thuật viên ·{' '}
-            {isDemoMode ? 'Dữ liệu demo' : 'Dữ liệu từ máy chủ'}
-          </Typography.Text>
-        </div>
-        <Button type="primary" onClick={() => openForm(null)}>
-          Thêm tài khoản
-        </Button>
-      </div>
-
-      {notice && <Alert type="success" showIcon message={notice} style={{ marginBottom: 16 }} />}
-      {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 16 }} />}
-
-      <Space style={{ marginBottom: 16 }} wrap>
-        <Input.Search
-          aria-label="Tìm tài khoản"
-          placeholder="Tên, email, họ tên"
-          maxLength={100}
-          allowClear
-          onSearch={value => {
-            setSearch(value);
-            setPage(1);
-          }}
-        />
-        <Button onClick={reload}>Làm mới</Button>
-      </Space>
-
-      <Table<UserResponse>
-        rowKey="id"
-        columns={columns}
-        dataSource={data?.items ?? []}
-        loading={loading}
-        scroll={{ x: 1000 }}
-        pagination={{
-          current: page,
-          pageSize: 10,
-          total: data?.totalCount ?? 0,
-          showSizeChanger: false,
-          onChange: setPage,
-        }}
-        locale={{ emptyText: 'Chưa có tài khoản phù hợp' }}
+      <PageHeader
+        eyebrow="QUẢN TRỊ"
+        title="Tài khoản"
+        description={`Quản lý nhân viên và kỹ thuật viên · ${
+          isDemoMode ? 'Dữ liệu minh họa' : 'Dữ liệu máy chủ'
+        }`}
+        actions={
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => openForm(null)}>
+            Thêm tài khoản
+          </Button>
+        }
       />
+
+      {notice && (
+        <Alert
+          type="success"
+          showIcon
+          closable
+          onClose={() => setNotice('')}
+          message={notice}
+          style={{ marginBottom: 16 }}
+        />
+      )}
+      {error && (
+        <Alert
+          type="error"
+          showIcon
+          message={error}
+          action={<Button onClick={reload}>Thử lại</Button>}
+          style={{ marginBottom: 16 }}
+        />
+      )}
+
+      <div className="surface-card">
+        <div className="filter-toolbar">
+          <Input.Search
+            aria-label="Tìm tài khoản"
+            placeholder="Tìm theo tên đăng nhập, họ tên hoặc email…"
+            maxLength={100}
+            allowClear
+            style={{ width: 300 }}
+            onSearch={value => {
+              setSearch(value);
+              setPage(1);
+            }}
+          />
+          <Button icon={<ReloadOutlined />} onClick={reload}>
+            Làm mới
+          </Button>
+        </div>
+
+        <Table<UserResponse>
+          rowKey="id"
+          columns={columns}
+          dataSource={data?.items ?? []}
+          loading={loading}
+          scroll={{ x: 960 }}
+          pagination={{
+            current: page,
+            pageSize: 10,
+            total: data?.totalCount ?? 0,
+            showSizeChanger: false,
+            showTotal: total => `${total} tài khoản`,
+            onChange: setPage,
+          }}
+          locale={{ emptyText: 'Chưa có tài khoản phù hợp.' }}
+        />
+      </div>
 
       <UserFormModal
         open={formOpen}

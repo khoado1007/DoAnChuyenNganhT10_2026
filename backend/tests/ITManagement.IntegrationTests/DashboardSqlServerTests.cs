@@ -7,6 +7,7 @@ using ITManagement.Application.Common.Interfaces;
 using ITManagement.Domain.Entities.Asset;
 using ITManagement.Domain.Entities.Agents;
 using ITManagement.Domain.Entities.Simulation;
+using ITManagement.Domain.Entities.Ticket;
 using ITManagement.Domain.Entities.User;
 using ITManagement.Domain.Enums;
 using ITManagement.Infrastructure.Persistence;
@@ -40,6 +41,9 @@ public class DashboardSqlServerTests
                             ?? "Host=127.0.0.1;Port=5432;Username=postgres;Password=postgres")
                         { Database = database }.ConnectionString,
                     ["Database:InitializeOnStartup"] = "false",
+                    ["DATABASE_URL"] = "",
+                    ["DATABASE_URL_UNPOOLED"] = "",
+                    ["PasswordPolicy:ExpiryScanMinutes"] = "0",
                     ["Jwt:Secret"] = "dashboard-test-only-secret-at-least-32-bytes",
                     ["Jwt:Issuer"] = "ITManagement",
                     ["Jwt:Audience"] = "ITManagement"
@@ -73,13 +77,34 @@ public class DashboardSqlServerTests
             var technician = User("technician", UserRole.Technician);
             var deletedUser = User("deleted", UserRole.Employee, true);
             db.AppUsers.AddRange(admin, employee, technician, deletedUser);
-            var asset = new Asset { AssetCode = "active", Status = AssetStatus.Assigned };
+            var asset = new Asset { AssetCode = "active", Status = AssetStatus.Assigned, LockState = MachineLockState.Locked };
             var deletedAsset = new Asset { AssetCode = "deleted", Status = AssetStatus.Assigned, IsDeleted = true };
             db.Assets.AddRange(asset, deletedAsset, new Asset { AssetCode = "available" });
             db.LocalProfiles.AddRange(
-                new LocalProfile { UserId = employee.Id, AssetId = asset.Id },
+                new LocalProfile { UserId = employee.Id, AssetId = asset.Id, UsedFiles = 8 },
                 new LocalProfile { UserId = employee.Id, AssetId = deletedAsset.Id },
                 new LocalProfile { UserId = deletedUser.Id, AssetId = asset.Id });
+            db.Tickets.AddRange(
+                new Ticket
+                {
+                    TicketNumber = "TKT-DASH-001",
+                    Title = "Lỗi kết nối mạng",
+                    Description = "Mất kết nối LAN",
+                    Status = TicketStatus.Open,
+                    Priority = TicketPriority.High,
+                    Category = TicketCategory.Network,
+                    CreatedByUserId = employee.Id
+                },
+                new Ticket
+                {
+                    TicketNumber = "TKT-DASH-002",
+                    Title = "Ticket đã đóng",
+                    Description = "Đã xong",
+                    Status = TicketStatus.Closed,
+                    Priority = TicketPriority.Low,
+                    Category = TicketCategory.Other,
+                    CreatedByUserId = employee.Id
+                });
             db.Agents.AddRange(
                 new RegisteredAgent { AssetId = asset.Id, InstanceId = Guid.NewGuid(), CredentialHash = "active", CreatedAt = DateTime.UtcNow },
                 new RegisteredAgent { AssetId = asset.Id, InstanceId = Guid.NewGuid(), CredentialHash = "revoked", CreatedAt = DateTime.UtcNow, RevokedAt = DateTime.UtcNow },
@@ -100,12 +125,22 @@ public class DashboardSqlServerTests
                 var body = await response.Content.ReadFromJsonAsync<JsonElement>();
                 Assert.True(body.GetProperty("success").GetBoolean());
                 var data = body.GetProperty("data");
-                Assert.Equal(5, data.EnumerateObject().Count());
                 Assert.Equal(3, data.GetProperty("users").GetInt32());
                 Assert.Equal(2, data.GetProperty("assets").GetInt32());
                 Assert.Equal(1, data.GetProperty("assignedAssets").GetInt32());
+                Assert.Equal(1, data.GetProperty("availableAssets").GetInt32());
+                Assert.Equal(0, data.GetProperty("maintenanceAssets").GetInt32());
+                Assert.Equal(0, data.GetProperty("inactiveAssets").GetInt32());
+                Assert.Equal(1, data.GetProperty("lockedMachines").GetInt32());
                 Assert.Equal(1, data.GetProperty("agents").GetInt32());
                 Assert.Equal(1, data.GetProperty("profiles").GetInt32());
+                Assert.Equal(1, data.GetProperty("openTickets").GetInt32());
+                Assert.Equal(1, data.GetProperty("unassignedTickets").GetInt32());
+                Assert.Equal(1, data.GetProperty("highPriorityOpenTickets").GetInt32());
+                Assert.Equal(1, data.GetProperty("nearQuotaAccounts").GetInt32());
+                var recent = data.GetProperty("recentOpenTickets");
+                Assert.Equal(1, recent.GetArrayLength());
+                Assert.Equal("TKT-DASH-001", recent[0].GetProperty("ticketNumber").GetString());
             }
         }
         finally

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Form, Input, Modal, Select, Space, Table, Tag } from 'antd';
+import { Alert, Button, Form, Input, Modal, Popconfirm, Select, Space, Table, Tag } from 'antd';
 import {
   assignAsset,
   getAsset,
@@ -8,7 +8,7 @@ import {
   revokeAsset,
 } from '../api/assets';
 import { listTickets } from '../api/tickets';
-import { listUsers } from '../api/users';
+import { listAllUsers, listUsers } from '../api/users';
 import { TicketPriorityTag, TicketStatusTag } from '../components/StatusTags';
 import { ASSIGNMENT_STATUS_LABELS } from '../constants/assets';
 import type { AssetResponse } from '../types/asset';
@@ -20,7 +20,7 @@ import { modalCloseGuard } from '../utils/form';
 import { formatDateTime } from '../utils/format';
 
 /** Thông tin tài sản tối thiểu cần cho modal bàn giao / lịch sử (ISP). */
-export type AssignableAssetSummary = Pick<AssetResponse, 'id' | 'assetCode' | 'status'>;
+export type AssignableAssetSummary = Pick<AssetResponse, 'id' | 'assetCode' | 'status' | 'lockState'>;
 
 /** Props cho modal quản lý bàn giao và lịch sử tài sản. */
 export interface AssignmentModalProps {
@@ -32,6 +32,7 @@ export interface AssignmentModalProps {
 /** Quản lý lịch sử bàn giao, cấp phát/trả/thu hồi và xem ticket gắn với một tài sản. */
 export default function AssignmentModal({ asset, onClose, onChanged }: AssignmentModalProps) {
   const [currentStatus, setCurrentStatus] = useState(asset.status);
+  const [currentLockState, setCurrentLockState] = useState(asset.lockState ?? 'Unlocked');
   const [rows, setRows] = useState<AssignmentResponse[]>([]);
   const [assetTickets, setAssetTickets] = useState<TicketListItem[]>([]);
   const [users, setUsers] = useState<UserResponse[]>([]);
@@ -60,6 +61,7 @@ export default function AssignmentModal({ asset, onClose, onChanged }: Assignmen
         if (!controller.signal.aborted) {
           setRows(data);
           setCurrentStatus(detail.status);
+          setCurrentLockState(detail.lockState ?? 'Unlocked');
           setAssetTickets(ticketData.items);
         }
       })
@@ -80,10 +82,14 @@ export default function AssignmentModal({ asset, onClose, onChanged }: Assignmen
     const controller = new AbortController();
     setUserLoading(true);
     setUserError('');
-    listUsers({ pageSize: 100, search }, controller.signal)
-      .then(data => {
+    const loader = search.trim()
+      ? listUsers({ pageSize: 100, search: search.trim() }, controller.signal).then(data => data.items)
+      : listAllUsers(controller.signal);
+
+    loader
+      .then(items => {
         if (!controller.signal.aborted) {
-          setUsers(data.items.filter(user => user.role === 'Employee' && user.status === 'Active'));
+          setUsers(items.filter(user => user.role === 'Employee' && user.status === 'Active'));
         }
       })
       .catch(cause => {
@@ -195,13 +201,35 @@ export default function AssignmentModal({ asset, onClose, onChanged }: Assignmen
           />
           {active ? (
             <Space wrap>
-              <Button loading={saving} onClick={() => void mutate('return')}>
-                Xác nhận trả
-              </Button>
-              <Button danger loading={saving} onClick={() => void mutate('revoke')}>
-                Thu hồi
-              </Button>
+              <Popconfirm
+                title="Xác nhận nhân viên đã hoàn trả thiết bị?"
+                okText="Xác nhận trả"
+                cancelText="Hủy"
+                disabled={saving}
+                onConfirm={() => void mutate('return')}
+              >
+                <Button loading={saving}>Xác nhận trả</Button>
+              </Popconfirm>
+              <Popconfirm
+                title="Thu hồi thiết bị khỏi nhân viên này?"
+                description="Phiên làm việc đang mở của nhân viên trên máy này (nếu có) sẽ bị đóng ngay."
+                okText="Thu hồi"
+                okButtonProps={{ danger: true }}
+                cancelText="Hủy"
+                disabled={saving}
+                onConfirm={() => void mutate('revoke')}
+              >
+                <Button danger loading={saving}>
+                  Thu hồi
+                </Button>
+              </Popconfirm>
             </Space>
+          ) : currentLockState !== 'Unlocked' ? (
+            <Alert
+              type="warning"
+              showIcon
+              message="Thiết bị đang bị khóa bảo mật. Vui lòng mở khóa máy trước khi cấp phát."
+            />
           ) : currentStatus === 'Available' ? (
             <Form
               form={form}

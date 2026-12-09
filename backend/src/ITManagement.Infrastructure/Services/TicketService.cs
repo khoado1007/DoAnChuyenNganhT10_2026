@@ -130,9 +130,22 @@ public sealed class TicketService(
             throw Invalid("TICKET_INVALID_CATEGORY", "Danh mục hoặc mức ưu tiên không hợp lệ.");
         }
 
-        if (request.AssetId is Guid assetId && !await db.Assets.AsNoTracking().AnyAsync(a => a.Id == assetId, ct))
+        if (request.AssetId is Guid assetId)
         {
-            throw Invalid("TICKET_INVALID_ASSET", "Thiết bị liên quan không tồn tại.");
+            var linkedAsset = await db.Assets.AsNoTracking()
+                .Where(a => a.Id == assetId)
+                .Select(a => new { a.Id, a.Status })
+                .SingleOrDefaultAsync(ct);
+
+            if (linkedAsset is null)
+            {
+                throw Invalid("TICKET_INVALID_ASSET", "Thiết bị liên quan không tồn tại.");
+            }
+
+            if (linkedAsset.Status is AssetStatus.Retired or AssetStatus.Disabled)
+            {
+                throw Invalid("TICKET_INVALID_ASSET", "Không thể gắn thiết bị đã ngừng sử dụng hoặc bị vô hiệu hóa vào yêu cầu hỗ trợ.");
+            }
         }
 
         // Tái sử dụng ITicketRepository.GetNextSequenceAsync (sequence PostgreSQL nguyên tử; năm chỉ là tiền tố hiển thị).
@@ -230,6 +243,11 @@ public sealed class TicketService(
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var ticket = await db.LockTicketAsync(id, ct) ?? throw new NotFoundException("Ticket", id);
 
+        if (ticket.Status == TicketStatus.Closed)
+        {
+            throw Invalid("TICKET_CLOSED", "Yêu cầu hỗ trợ đã đóng; không thể thay đổi phân công.");
+        }
+
         var noteSuffix = string.IsNullOrWhiteSpace(request.Note) ? string.Empty : $" Ghi chú: {request.Note.Trim()}";
         string historyNote;
 
@@ -273,6 +291,11 @@ public sealed class TicketService(
         if (!TicketWorkflowPolicy.CanView(ticket, userId, role))
         {
             throw new NotFoundException("Ticket", id);
+        }
+
+        if (ticket.Status == TicketStatus.Closed)
+        {
+            throw Invalid("TICKET_CLOSED", "Yêu cầu hỗ trợ đã đóng; không thể bình luận thêm.");
         }
 
         var content = request.Content?.Trim() ?? string.Empty;

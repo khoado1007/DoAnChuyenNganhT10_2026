@@ -175,10 +175,11 @@ public sealed class AuditAdminTests(ServerApiFactory factory) : IClassFixture<Se
         var actor = Guid.NewGuid();
         var at = new DateTime(2025, 1, 1, 12, 0, 0, DateTimeKind.Utc);
         Seed((actor, "ServerFilecreate", at), (actor, "DeviceSessionStarted", at),
-            (actor, "ProfileQuotaUpdated", at), (actor, "ServerFileRead", at));
+            (actor, "ProfileQuotaUpdated", at.AddSeconds(1)), (actor, "ServerFileRead", at));
         var result = await Data(await admin.GetAsync($"/api/admin/audit-log?actorId={actor}"));
-        Assert.Equal(1, result.GetProperty("totalCount").GetInt32());
-        Assert.Equal("ServerFileCreate", result.GetProperty("items")[0].GetProperty("action").GetString());
+        Assert.Equal(2, result.GetProperty("totalCount").GetInt32());
+        var actions = result.GetProperty("items").EnumerateArray().Select(x => x.GetProperty("action").GetString()).ToList();
+        Assert.Equal(new[] { "ProfileQuotaUpdated", "ServerFileCreate" }, actions);
         Assert.EndsWith("Z", result.GetProperty("items")[0].GetProperty("createdAt").GetString());
         var filtered = await Data(await admin.GetAsync($"/api/admin/audit-log?actorId={actor}&action=ServerFileCreate"));
         Assert.Equal(1, filtered.GetProperty("totalCount").GetInt32());
@@ -188,6 +189,58 @@ public sealed class AuditAdminTests(ServerApiFactory factory) : IClassFixture<Se
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         Assert.Equal(4, await db.AppAuditEvents.CountAsync(x => x.ActorId == actor));
         Assert.True(await db.AppAuditEvents.AnyAsync(x => x.ActorId == actor && x.Action == "ServerFilecreate"));
+    }
+
+    /// <summary>Sự kiện mới lưu ảnh chụp TargetLabel/Details; sự kiện cũ chưa có TargetLabel được phân giải tự động.</summary>
+    [Fact]
+    public async Task Audit_log_records_snapshot_and_resolves_legacy_targets_for_admin_and_file_events()
+    {
+        var (admin, employee, userId, assetId, _) = await Setup();
+        using var a = admin; using var e = employee;
+
+        // 1. Sự kiện file mới có sẵn targetLabel ("bao_cao.txt · ...") và details ("Audit PC (Desktop)").
+        var fileLogs = await Data(await a.GetAsync($"/api/admin/audit-log?actorId={userId}&action=ServerFileCreate"));
+        var fileEvent = fileLogs.GetProperty("items")[0];
+        Assert.Contains("bao_cao.txt", fileEvent.GetProperty("targetLabel").GetString());
+        Assert.Contains("Audit PC", fileEvent.GetProperty("details").GetString());
+
+        // 2. Bàn giao thiết bị và đặt lại mật khẩu ghi nhận vào nhật ký kèm ảnh chụp đối tượng.
+        var assigned = await Data(await a.PostAsJsonAsync($"/api/assets/{assetId}/assign", new { userId, notes = "Bàn giao test" }));
+        var assignmentId = assigned.GetProperty("id").GetGuid();
+        await Data(await a.PostAsJsonAsync($"/api/assets/{assetId}/revoke", new { assignmentId, notes = "Thu hồi test" }));
+        await Data(await a.PostAsJsonAsync($"/api/users/{userId}/reset-password", new { }));
+
+        var assignLogs = await Data(await a.GetAsync("/api/admin/audit-log?action=AssetAssigned&pageSize=20"));
+        var assignItem = assignLogs.GetProperty("items").EnumerateArray()
+            .First(x => x.GetProperty("resourceId").GetGuid() == assetId);
+        Assert.Contains("Audit PC", assignItem.GetProperty("targetLabel").GetString());
+        Assert.Contains("Bàn giao cho", assignItem.GetProperty("details").GetString());
+
+        var resetLogs = await Data(await a.GetAsync("/api/admin/audit-log?action=UserPasswordReset&pageSize=20"));
+        var resetItem = resetLogs.GetProperty("items").EnumerateArray()
+            .First(x => x.GetProperty("resourceId").GetGuid() == userId);
+        Assert.Contains("Audit Employee", resetItem.GetProperty("targetLabel").GetString());
+
+        // 3. Sự kiện cũ không có TargetLabel được IAuditTargetResolver tự động phân giải từ bảng Assets.
+        var legacyActor = Guid.NewGuid();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.AppAuditEvents.Add(new AppAuditEvent
+            {
+                ActorId = legacyActor,
+                Action = "MachineLocked",
+                ResourceId = assetId,
+                TargetLabel = null,
+                Details = null,
+                CreatedAt = DateTime.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var legacyResult = await Data(await a.GetAsync($"/api/admin/audit-log?actorId={legacyActor}"));
+        var legacyItem = legacyResult.GetProperty("items")[0];
+        Assert.Contains("Audit PC", legacyItem.GetProperty("targetLabel").GetString());
     }
 
     /// <summary>Metadata file chỉ có tên/thư mục/dung lượng/chủ sở hữu/máy/kho, không có nội dung hay đường dẫn lưu trữ.</summary>

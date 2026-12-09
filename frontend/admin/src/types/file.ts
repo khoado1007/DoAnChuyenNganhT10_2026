@@ -22,7 +22,7 @@ export interface AdminFileQuery {
   folder?: string;
 }
 
-/** Bản ghi nhật ký thao tác file dành cho quản trị viên. */
+/** Bản ghi nhật ký kiểm toán dành cho quản trị viên (file, khóa máy và quản trị). */
 export interface AuditLogRow {
   id: string;
   actorId: string | null;
@@ -30,6 +30,8 @@ export interface AuditLogRow {
   action: string;
   resourceId: string;
   createdAt: string;
+  targetLabel?: string | null;
+  details?: string | null;
 }
 
 /** Tham số lọc và phân trang nhật ký thao tác file. */

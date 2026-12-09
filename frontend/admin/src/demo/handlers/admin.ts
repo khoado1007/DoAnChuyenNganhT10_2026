@@ -13,12 +13,48 @@ export function handleAdmin(state: DemoState, ctx: DemoRequestContext): Response
   }
 
   if (ctx.path === '/dashboard') {
+    const activeTickets = state.tickets.filter(
+      ticket => ticket.status === 'Open' || ticket.status === 'InProgress',
+    );
+    const nearQuotaAccounts = state.users.filter(user => {
+      if (user.role !== 'Employee' || user.status !== 'Active') return false;
+      const limit = state.accountLimit(user.id);
+      if (limit <= 0) return false;
+      return state.accountUsed(user.id) >= Math.ceil(limit * 0.8);
+    }).length;
+
     return ok({
       users: state.users.length,
       assets: state.assets.length,
       assignedAssets: state.assets.filter(asset => asset.status === 'Assigned').length,
       agents: state.agents.length,
       profiles: state.profiles.length,
+      availableAssets: state.assets.filter(asset => asset.status === 'Available').length,
+      maintenanceAssets: state.assets.filter(asset => asset.status === 'UnderMaintenance').length,
+      inactiveAssets: state.assets.filter(
+        asset => asset.status === 'Retired' || asset.status === 'Disabled',
+      ).length,
+      lockedMachines: state.assets.filter(asset => asset.lockState && asset.lockState !== 'Unlocked')
+        .length,
+      openTickets: activeTickets.length,
+      unassignedTickets: activeTickets.filter(ticket => !ticket.assignedToUserId).length,
+      highPriorityOpenTickets: activeTickets.filter(
+        ticket => ticket.priority === 'High' || ticket.priority === 'Critical',
+      ).length,
+      nearQuotaAccounts,
+      recentOpenTickets: [...activeTickets]
+        .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+        .slice(0, 5)
+        .map(ticket => ({
+          id: ticket.id,
+          ticketNumber: ticket.ticketNumber,
+          title: ticket.title,
+          priority: ticket.priority,
+          status: ticket.status,
+          createdByName: ticket.createdByName,
+          assignedToName: ticket.assignedToName,
+          createdAt: ticket.createdAt,
+        })),
     });
   }
 
@@ -96,6 +132,16 @@ export function handleAdmin(state: DemoState, ctx: DemoRequestContext): Response
     };
     state.users.push(user);
     state.passwords.set(user.id, String(ctx.body.password ?? ''));
+    state.auditLogs.unshift({
+      id: demoUid(),
+      actorId: actor.id,
+      actorName: actor.fullName,
+      action: 'UserCreated',
+      resourceId: user.id,
+      targetLabel: `${user.username} · ${user.fullName}`,
+      details: `Vai trò: ${user.role}`,
+      createdAt: demoNow(),
+    });
     return ok(user);
   }
 
@@ -105,12 +151,27 @@ export function handleAdmin(state: DemoState, ctx: DemoRequestContext): Response
     if (!user || user.role === 'Admin') {
       return fail('Không chỉnh sửa tài khoản này.', 403);
     }
+    const prevRole = user.role;
+    const prevStatus = user.status;
     Object.assign(user, {
       email: String(ctx.body.email ?? user.email),
       fullName: String(ctx.body.fullName ?? user.fullName),
       department: String(ctx.body.department ?? user.department),
       role: (ctx.body.role as UserRole) ?? user.role,
       status: (ctx.body.status as UserStatus) ?? user.status,
+    });
+    const changes: string[] = [];
+    if (prevRole !== user.role) changes.push(`Vai trò: ${prevRole} → ${user.role}`);
+    if (prevStatus !== user.status) changes.push(`Trạng thái: ${prevStatus} → ${user.status}`);
+    state.auditLogs.unshift({
+      id: demoUid(),
+      actorId: actor.id,
+      actorName: actor.fullName,
+      action: 'UserUpdated',
+      resourceId: user.id,
+      targetLabel: `${user.username} · ${user.fullName}`,
+      details: changes.length ? changes.join('; ') : 'Cập nhật thông tin hồ sơ',
+      createdAt: demoNow(),
     });
     return ok(user);
   }
@@ -292,6 +353,16 @@ export function handleAdmin(state: DemoState, ctx: DemoRequestContext): Response
       };
       state.assignments.push(assignment);
       asset.status = 'Assigned';
+      state.auditLogs.unshift({
+        id: demoUid(),
+        actorId: actor.id,
+        actorName: actor.fullName,
+        action: 'AssetAssigned',
+        resourceId: asset.id,
+        targetLabel: `${asset.assetCode} · ${asset.name}`,
+        details: `Bàn giao cho ${user.username} (${user.fullName})`,
+        createdAt: demoNow(),
+      });
       return ok(assignment);
     }
 
@@ -320,6 +391,16 @@ export function handleAdmin(state: DemoState, ctx: DemoRequestContext): Response
         }
       }
     }
+    state.auditLogs.unshift({
+      id: demoUid(),
+      actorId: actor.id,
+      actorName: actor.fullName,
+      action: action === 'revoke' ? 'AssetRevoked' : 'AssetReturned',
+      resourceId: asset.id,
+      targetLabel: `${asset.assetCode} · ${asset.name}`,
+      details: `${action === 'revoke' ? 'Thu hồi' : 'Hoàn trả'} từ ${assignment.username}`,
+      createdAt: demoNow(),
+    });
     return ok(assignment);
   }
 
@@ -349,7 +430,19 @@ export function handleAdmin(state: DemoState, ctx: DemoRequestContext): Response
     if (typeof maxFiles !== 'number' || !Number.isInteger(maxFiles) || maxFiles < 0 || maxFiles > 10000) {
       return fail('Quota phải là số nguyên từ 0 đến 10000.');
     }
+    const previousLimit = state.accountLimit(profile.userId);
+    const owner = state.users.find(user => user.id === profile.userId);
     state.limits.set(profile.userId, maxFiles);
+    state.auditLogs.unshift({
+      id: demoUid(),
+      actorId: actor.id,
+      actorName: actor.fullName,
+      action: 'ProfileQuotaUpdated',
+      resourceId: profile.id,
+      targetLabel: owner ? `${owner.username} · ${owner.fullName}` : profile.userId,
+      details: `Hạn mức: ${previousLimit} → ${maxFiles} file`,
+      createdAt: demoNow(),
+    });
     return ok(true);
   }
 

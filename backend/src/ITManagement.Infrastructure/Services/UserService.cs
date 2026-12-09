@@ -1,6 +1,8 @@
+using ITManagement.Application.Common.Interfaces;
 using ITManagement.Application.Common.Models;
 using ITManagement.Application.Contracts.Users;
 using ITManagement.Application.Services;
+using ITManagement.Domain.Common;
 using ITManagement.Domain.Entities.Storage;
 using ITManagement.Domain.Entities.User;
 using ITManagement.Domain.Enums;
@@ -18,6 +20,9 @@ namespace ITManagement.Infrastructure.Services;
 public sealed class UserService(
     AppDbContext db,
     UserManager<IdentityUser> identities,
+    ICurrentUserService current,
+    IDeviceSessionTerminator sessionTerminator,
+    IAuditRecorder auditRecorder,
     TimeProvider? clock = null) : IUserService
 {
     private const string DefaultPassword = "12345Az@";
@@ -47,7 +52,19 @@ public sealed class UserService(
 
         user.BeginPasswordChangeCycle();
         user.SecurityVersion++;
-        user.UpdatedAt = Now;
+        var now = Now;
+        user.UpdatedAt = now;
+
+        // Đóng toàn bộ phiên máy đang mở của tài khoản bị đặt lại mật khẩu.
+        await sessionTerminator.TerminateForUserAsync(user.Id, now, ct);
+
+        auditRecorder.Record(
+            current.UserId,
+            AuditActions.UserPasswordReset,
+            user.Id,
+            $"{user.Username} · {user.FullName}",
+            "Đặt lại mật khẩu mặc định và thu hồi toàn bộ phiên",
+            now);
 
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -113,6 +130,13 @@ public sealed class UserService(
             user.StorageQuota = new StorageQuota { UserId = user.Id };
 
             db.AppUsers.Add(user);
+            auditRecorder.Record(
+                current.UserId,
+                AuditActions.UserCreated,
+                user.Id,
+                $"{user.Username} · {user.FullName}",
+                $"Vai trò: {user.Role}");
+
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
             return UserResponse.From(user);
@@ -152,16 +176,40 @@ public sealed class UserService(
                 user.SecurityVersion++;
                 if (request.Status != UserStatus.Active)
                 {
-                    await TerminateActiveSessionsAsync(user.Id, now, ct);
+                    await sessionTerminator.TerminateForUserAsync(user.Id, now, ct);
                 }
             }
 
+            var previousRole = user.Role;
+            var previousStatus = user.Status;
             user.Email = normalizedEmail;
             user.FullName = request.FullName.Trim();
             user.Department = request.Department?.Trim() ?? string.Empty;
             user.Role = request.Role;
+            if (previousRole != UserRole.Employee && request.Role == UserRole.Employee)
+            {
+                user.BeginPasswordChangeCycle();
+            }
+            else if (previousRole == UserRole.Employee && request.Role != UserRole.Employee)
+            {
+                user.CompletePasswordChange();
+            }
+
             user.SetAccountStatus(request.Status);
             user.UpdatedAt = now;
+
+            var changes = new List<string>();
+            if (previousRole != request.Role) changes.Add($"Vai trò: {previousRole} → {request.Role}");
+            if (previousStatus != request.Status) changes.Add($"Trạng thái: {previousStatus} → {request.Status}");
+            var detailSummary = changes.Count > 0 ? string.Join("; ", changes) : "Cập nhật thông tin hồ sơ";
+
+            auditRecorder.Record(
+                current.UserId,
+                AuditActions.UserUpdated,
+                user.Id,
+                $"{user.Username} · {user.FullName}",
+                detailSummary,
+                now);
 
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
@@ -189,6 +237,22 @@ public sealed class UserService(
             {
                 throw new BusinessRuleException(
                     $"Nhân viên đang giữ thiết bị ({string.Join(", ", heldCodes)}). Vui lòng hoàn trả hoặc thu hồi tài sản trước.");
+            }
+        }
+
+        // Chặn chuyển Employee sang vai trò khác khi tài khoản vẫn còn tệp đang mã hóa trên máy bị khóa.
+        if (user.Role == UserRole.Employee && request.Role != UserRole.Employee)
+        {
+            var hasEncryptedFiles = await (from f in db.ProfileFiles.AsNoTracking()
+                                           join p in db.LocalProfiles.AsNoTracking() on f.ProfileId equals p.Id
+                                           where p.UserId == user.Id && f.Encrypted
+                                           select f.Id)
+                .AnyAsync(ct);
+
+            if (hasEncryptedFiles)
+            {
+                throw new BusinessRuleException(
+                    "Nhân viên đang có tệp mã hóa trên máy bị khóa. Vui lòng mở khóa máy trước khi đổi vai trò.");
             }
         }
 
@@ -227,11 +291,6 @@ public sealed class UserService(
                 .EnsureBusinessSucceeded(InvalidIdentityMessage);
         }
     }
-
-    private Task TerminateActiveSessionsAsync(Guid userId, DateTime now, CancellationToken ct) =>
-        db.DeviceSessions
-            .Where(s => s.UserId == userId && s.EndedAt == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(x => x.EndedAt, now), ct);
 
     private static void EnsureManageableRole(UserRole role)
     {

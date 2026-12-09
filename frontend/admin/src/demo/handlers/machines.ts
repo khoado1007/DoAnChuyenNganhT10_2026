@@ -85,6 +85,16 @@ export function handleAuthenticatedMachines(
       device.lockedAt = timestamp;
       device.lockReason = typeof ctx.body.reason === 'string' ? ctx.body.reason.trim() || null : null;
       device.updatedAt = timestamp;
+      state.auditLogs.unshift({
+        id: demoUid(),
+        actorId: actor.id,
+        actorName: actor.fullName,
+        action: 'MachineLocked',
+        resourceId: device.id,
+        targetLabel: `${device.assetCode} · ${device.name}`,
+        details: device.lockReason,
+        createdAt: timestamp,
+      });
       return ok(lockPayload());
     }
     if (lockAction === 'unlock' && ctx.method === 'POST') {
@@ -96,10 +106,22 @@ export function handleAuthenticatedMachines(
           }
         }
       }
+      const timestamp = demoNow();
+      const previousReason = device.lockReason;
       device.lockState = 'Unlocked';
       device.lockedAt = null;
       device.lockReason = null;
-      device.updatedAt = demoNow();
+      device.updatedAt = timestamp;
+      state.auditLogs.unshift({
+        id: demoUid(),
+        actorId: actor.id,
+        actorName: actor.fullName,
+        action: 'MachineUnlocked',
+        resourceId: device.id,
+        targetLabel: `${device.assetCode} · ${device.name}`,
+        details: previousReason ? `Gỡ khóa (lý do trước: ${previousReason})` : null,
+        createdAt: timestamp,
+      });
       return ok(lockPayload());
     }
   }
@@ -167,8 +189,11 @@ export function handleAuthenticatedMachines(
     return ok(state.employeeInfo(device));
   }
   if (action === 'file-details') {
-    const files = state.profiles
-      .filter(item => item.deviceId === deviceId)
+    const visibleProfiles = state.profiles.filter(
+      item =>
+        item.deviceId === deviceId && (actor.role !== 'Employee' || item.userId === actor.id),
+    );
+    const files = visibleProfiles
       .flatMap(item => {
         const owner = state.users.find(user => user.id === item.userId)?.username ?? '';
         return [...item.files, ...item.trash.map(file => ({ ...file, folder: 'RecycleBin' }))].map(
@@ -176,6 +201,10 @@ export function handleAuthenticatedMachines(
         );
       })
       .sort((a, b) => a.name.localeCompare(b.name) || a.owner.localeCompare(b.owner));
+
+    const historyRows = (state.fileHistory.get(deviceId) ?? []).filter(
+      ev => actor.role !== 'Employee' || ev.owner === actor.username,
+    );
 
     const detailsPage = <T extends object>(rows: T[], queryKey: string) => {
       const params = new URL(ctx.url.origin);
@@ -187,7 +216,7 @@ export function handleAuthenticatedMachines(
 
     return ok({
       files: detailsPage(files, 'filesPage'),
-      history: detailsPage(state.fileHistory.get(deviceId) ?? [], 'historyPage'),
+      history: detailsPage(historyRows, 'historyPage'),
     });
   }
 

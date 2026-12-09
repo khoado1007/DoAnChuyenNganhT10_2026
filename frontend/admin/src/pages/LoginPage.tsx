@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react';
 import {
   CheckCircleOutlined,
+  LockOutlined,
   LoginOutlined,
   SafetyCertificateOutlined,
   UserOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Form, Input, Typography } from 'antd';
+import { Alert, Button, Form, Input, Tag, Typography } from 'antd';
 import { clearSession, login } from '../api/auth';
 import { ApiError } from '../api/client';
 import { USER_ROLE_LABELS } from '../constants/users';
@@ -24,6 +25,7 @@ export interface LoginPageProps {
   signedInEmployee?: UserResponse;
   onSwitchAccount?: () => void;
   onChooseMachine?: () => void;
+  onNavigate?: (path: string) => void;
   notice?: ReactNode;
 }
 
@@ -35,6 +37,7 @@ export default function LoginPage({
   signedInEmployee,
   onSwitchAccount,
   onChooseMachine,
+  onNavigate,
   notice,
 }: LoginPageProps) {
   const [loading, setLoading] = useState(false);
@@ -124,18 +127,28 @@ export default function LoginPage({
               IT <b>Desk</b>
             </span>
           </div>
-          <span className="login-icon">
+          <span className="login-icon" aria-hidden="true">
             <SafetyCertificateOutlined />
           </span>
           <Text className="eyebrow">CỔNG QUẢN TRỊ NỘI BỘ</Text>
           <Title level={2} id="admin-login-title">
             Đăng nhập quản trị
           </Title>
-          <Text className="muted login-intro">Truy cập bằng tài khoản quản trị được cấp.</Text>
+          <Text className="login-intro">Truy cập bằng tài khoản quản trị được cấp.</Text>
           {loginForm}
           <div className="login-secure">
             <CheckCircleOutlined /> Chỉ dành cho quản trị viên hệ thống
           </div>
+          {onNavigate && (
+            <div className="login-nav-links">
+              <Button type="link" size="small" onClick={() => onNavigate('/employee')}>
+                ← Chọn máy / Cổng nhân viên
+              </Button>
+              <Button type="link" size="small" onClick={() => onNavigate('/technician')}>
+                Cổng kỹ thuật viên
+              </Button>
+            </div>
+          )}
         </section>
         <Text className="admin-login-copyright">
           © {new Date().getFullYear()} IT Desk · Quản lý CNTT nội bộ
@@ -162,10 +175,10 @@ export default function LoginPage({
           </span>
         </div>
         <div className="login-brand-copy">
-          <Text className="eyebrow inverse">CỔNG NHÂN VIÊN</Text>
+          <Text className="eyebrow inverse">CỔNG LÀM VIỆC NỘI BỘ</Text>
           <Title>{'Công nghệ vận hành\nliền mạch.'.normalize('NFC')}</Title>
           <Text className="login-subtitle">
-            Quản lý thiết bị, tài khoản và yêu cầu hỗ trợ tại một nơi.
+            Quản lý thiết bị, máy trạm mô phỏng và yêu cầu hỗ trợ CNTT tại một nơi.
           </Text>
         </div>
         <Text className="login-footnote">IT Asset &amp; Service Management</Text>
@@ -173,24 +186,26 @@ export default function LoginPage({
 
       <section className="login-form-panel">
         <div className="login-form-wrap">
-          <span className="login-icon">
-            <UserOutlined />
+          <span className="login-icon" aria-hidden="true">
+            {machine?.locked ? <LockOutlined /> : <UserOutlined />}
           </span>
           <Text className="eyebrow">
             {machine?.locked ? 'KHU VỰC QUẢN TRỊ MÁY TRẠM' : 'KHU VỰC LÀM VIỆC'}
           </Text>
           <Title level={2}>{machine ? machine.name : 'Chào mừng trở lại'}</Title>
           {machine && (
-            <p>
-              {machine.assetCode && (
-                <>
-                  Mã tài sản <strong>{machine.assetCode}</strong> ·{' '}
-                </>
+            <div className="login-machine-meta">
+              {machine.assetCode && <Tag className="mono-code">{machine.assetCode}</Tag>}
+              {machine.locked ? (
+                <Tag color="red" icon={<LockOutlined />}>
+                  Đang khóa bảo mật
+                </Tag>
+              ) : (
+                <Tag color="green">Máy sẵn sàng</Tag>
               )}
-              {machine.locked ? 'Máy đang khóa bảo mật' : 'Máy đã chọn'}
-            </p>
+            </div>
           )}
-          <Text className="muted login-intro">{introText}</Text>
+          <Text className="login-intro">{introText}</Text>
           {notice}
           {signedInEmployee ? (
             <>
@@ -204,18 +219,45 @@ export default function LoginPage({
                 Mở Desktop
               </Button>
               {onSwitchAccount && (
-                <Button type="link" disabled={loading} onClick={onSwitchAccount}>
-                  Đổi tài khoản khác
-                </Button>
+                <div className="login-nav-links">
+                  <Button type="link" disabled={loading} onClick={onSwitchAccount}>
+                    Đổi tài khoản khác
+                  </Button>
+                </div>
               )}
             </>
           ) : (
             loginForm
           )}
-          {onChooseMachine && (
-            <Button type="link" disabled={loading} onClick={onChooseMachine}>
-              Chọn máy khác
-            </Button>
+
+          {(onChooseMachine || (!machine && onNavigate)) && (
+            <div className="login-nav-links">
+              {onChooseMachine && (
+                <Button type="link" size="small" disabled={loading} onClick={onChooseMachine}>
+                  ← Chọn máy khác
+                </Button>
+              )}
+              {!machine && onNavigate && (
+                <>
+                  <Button
+                    type="link"
+                    size="small"
+                    disabled={loading}
+                    onClick={() => onNavigate('/employee')}
+                  >
+                    ← Chọn máy mô phỏng
+                  </Button>
+                  <Button
+                    type="link"
+                    size="small"
+                    disabled={loading}
+                    onClick={() => onNavigate('/admin')}
+                  >
+                    Cổng quản trị
+                  </Button>
+                </>
+              )}
+            </div>
           )}
         </div>
         <Text className="login-copyright">

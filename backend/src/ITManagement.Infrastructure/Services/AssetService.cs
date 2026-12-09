@@ -37,7 +37,7 @@ public sealed class AssetService(AppDbContext db, TimeProvider? clock = null) : 
     public async Task<IReadOnlyList<AssetLookupResponse>> LookupAsync(CancellationToken ct) =>
         await db.Assets.AsNoTracking()
             .OrderBy(a => a.AssetCode)
-            .Select(a => new AssetLookupResponse(a.Id, a.AssetCode, a.Name, a.Status.ToString()))
+            .Select(a => new AssetLookupResponse(a.Id, a.AssetCode, a.Name, a.Type, a.Status.ToString()))
             .ToListAsync(ct);
 
     /// <inheritdoc />
@@ -123,6 +123,24 @@ public sealed class AssetService(AppDbContext db, TimeProvider? clock = null) : 
                 || await db.AssetAssignments.AnyAsync(a => a.AssetId == id && a.Status == AssignmentStatus.Active, ct)))
         {
             throw new BusinessRuleException("Thay đổi cấp phát phải qua chức năng cấp/trả tài sản.");
+        }
+
+        // Chặn ngừng sử dụng, vô hiệu hóa hoặc đổi sang loại thiết bị không mô phỏng khi máy đang khóa hoặc còn tệp mã hóa.
+        var disablesMachineOrSimulation = request.Status is AssetStatus.Retired or AssetStatus.Disabled
+            || !request.Type.IsSimulatable();
+        if (disablesMachineOrSimulation)
+        {
+            var hasEncryptedFiles = await (from f in db.ProfileFiles.AsNoTracking()
+                                           join p in db.LocalProfiles.AsNoTracking() on f.ProfileId equals p.Id
+                                           where p.AssetId == id && f.Encrypted
+                                           select f.Id)
+                .AnyAsync(ct);
+
+            if (asset.LockState != MachineLockState.Unlocked || hasEncryptedFiles)
+            {
+                throw new BusinessRuleException(
+                    "Thiết bị đang bị khóa bảo mật hoặc còn dữ liệu mã hóa. Vui lòng mở khóa máy trước khi ngừng sử dụng hoặc đổi loại thiết bị.");
+            }
         }
 
         var now = _clock.GetUtcNow().UtcDateTime;

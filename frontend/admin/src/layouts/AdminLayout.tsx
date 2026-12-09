@@ -1,11 +1,16 @@
 import { useState, type ReactNode } from 'react';
 import {
   AppstoreOutlined,
-  FileSearchOutlined,
+  AuditOutlined,
+  CustomerServiceOutlined,
+  DesktopOutlined,
+  FolderOpenOutlined,
+  KeyOutlined,
   LaptopOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
+  PieChartOutlined,
   TeamOutlined,
 } from '@ant-design/icons';
 import { Avatar, Button, Dropdown, Typography } from 'antd';
@@ -14,15 +19,19 @@ import {
   type AdminSection,
   type AdminSectionIconKey,
 } from '../constants/admin-sections';
+import EmployeeAccountModal from '../pages/EmployeeAccountModal';
 import type { UserResponse } from '../types/auth';
 
 const { Text } = Typography;
 
 const SECTION_ICONS: Record<AdminSectionIconKey, ReactNode> = {
   appstore: <AppstoreOutlined />,
-  'file-search': <FileSearchOutlined />,
+  'customer-service': <CustomerServiceOutlined />,
   laptop: <LaptopOutlined />,
+  'pie-chart': <PieChartOutlined />,
   team: <TeamOutlined />,
+  audit: <AuditOutlined />,
+  'folder-open': <FolderOpenOutlined />,
 };
 
 /** Props tối thiểu cho khung giao diện quản trị (áp dụng ISP cho đối tượng `user`). */
@@ -31,6 +40,7 @@ export interface AdminLayoutProps {
   section: AdminSection;
   title: string;
   onSectionChange: (section: AdminSection) => void;
+  onOpenMachines?: () => void;
   onLogout: () => void;
   children: ReactNode;
 }
@@ -41,11 +51,13 @@ export default function AdminLayout({
   section,
   title,
   onSectionChange,
+  onOpenMachines,
   onLogout,
   children,
 }: AdminLayoutProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileNav, setMobileNav] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
 
   const initials = user.fullName
     .trim()
@@ -64,7 +76,10 @@ export default function AdminLayout({
           <Text className="cell-subtitle">{user.email}</Text>
         </span>
       </div>
-      <Button type="text" icon={<LogoutOutlined />} onClick={onLogout}>
+      <Button type="text" icon={<KeyOutlined />} onClick={() => setAccountOpen(true)}>
+        Đổi mật khẩu
+      </Button>
+      <Button type="text" danger icon={<LogoutOutlined />} onClick={onLogout}>
         Đăng xuất
       </Button>
     </div>
@@ -104,8 +119,11 @@ export default function AdminLayout({
                 }}
                 aria-current={section === item.key ? 'page' : undefined}
                 aria-label={item.title}
+                title={collapsed ? item.title : undefined}
               >
-                <span className="nav-icon">{SECTION_ICONS[item.iconKey]}</span>
+                <span className="nav-icon" aria-hidden="true">
+                  {SECTION_ICONS[item.iconKey]}
+                </span>
                 <span>{item.title}</span>
               </button>
             </div>
@@ -114,13 +132,15 @@ export default function AdminLayout({
 
         <div className="sidebar-bottom">
           <Dropdown popupRender={() => profileMenu} trigger={['click']} placement="topLeft">
-            <button className="sidebar-profile">
+            <button className="sidebar-profile" aria-label="Tài khoản quản trị">
               <Avatar className="admin-avatar">{initials}</Avatar>
               <span className="profile-info">
                 <b>{user.fullName}</b>
                 <small>Quản trị hệ thống</small>
               </span>
-              <span className="profile-dots">···</span>
+              <span className="profile-dots" aria-hidden="true">
+                ···
+              </span>
             </button>
           </Dropdown>
         </div>
@@ -148,18 +168,37 @@ export default function AdminLayout({
             <Text>{title}</Text>
           </div>
           <div className="topbar-right">
+            {onOpenMachines && (
+              <Button
+                className="topbar-machines-btn"
+                icon={<DesktopOutlined />}
+                aria-label="Máy mô phỏng"
+                onClick={onOpenMachines}
+              >
+                <span className="topbar-machines-label">Máy mô phỏng</span>
+              </Button>
+            )}
             <Dropdown popupRender={() => profileMenu} trigger={['click']}>
-              <button className="topbar-user">
+              <button className="topbar-user" aria-label={`Tài khoản ${user.fullName}`}>
                 <Avatar className="admin-avatar" size={32}>
                   {initials}
                 </Avatar>
-                <span>{user.fullName}</span>
+                <span className="topbar-user-name">{user.fullName}</span>
               </button>
             </Dropdown>
           </div>
         </header>
         {children}
       </div>
+      {accountOpen && (
+        <EmployeeAccountModal
+          onClose={() => setAccountOpen(false)}
+          onPasswordChanged={() => {
+            setAccountOpen(false);
+            onLogout();
+          }}
+        />
+      )}
     </div>
   );
 }

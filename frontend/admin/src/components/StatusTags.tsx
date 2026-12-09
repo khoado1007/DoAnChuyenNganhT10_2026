@@ -1,5 +1,5 @@
 import { Tag } from 'antd';
-import { LOCK_STATE_TAGS } from '../constants/assets';
+import { ASSET_STATUS_COLORS, ASSET_STATUS_LABELS, LOCK_STATE_TAGS } from '../constants/assets';
 import { priorityColor, priorityLabel, statusColor, statusLabel } from '../constants/tickets';
 import {
   USER_ROLE_COLORS,
@@ -7,7 +7,7 @@ import {
   USER_STATUS_COLORS,
   USER_STATUS_LABELS,
 } from '../constants/users';
-import type { MachineLockState } from '../types/asset';
+import type { AssetStatus, MachineLockState } from '../types/asset';
 import type { UserRole, UserStatus } from '../types/auth';
 import type { TicketPriority, TicketStatus } from '../types/ticket';
 
@@ -30,6 +30,11 @@ export function TicketPriorityTag({
       {prefixed ? `Ưu tiên ${label.toLowerCase()}` : label}
     </Tag>
   );
+}
+
+/** Hiển thị nhãn Tag màu theo vòng đời tài sản (`Available`, `Assigned`, `UnderMaintenance`, ...). */
+export function AssetStatusTag({ status }: { status: AssetStatus }) {
+  return <Tag color={ASSET_STATUS_COLORS[status]}>{ASSET_STATUS_LABELS[status]}</Tag>;
 }
 
 /** Hiển thị nhãn Tag trạng thái khóa bảo mật của máy trạm. */

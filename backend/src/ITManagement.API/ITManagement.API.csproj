@@ -23,4 +23,9 @@
     <ProjectReference Include="..\ITManagement.Infrastructure\ITManagement.Infrastructure.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Không đóng gói cấu hình & khóa phát triển cục bộ vào bản publish Production / Docker image -->
+    <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+
 </Project>

@@ -46,12 +46,14 @@ internal sealed class ProfileWorkspaceService(
         int historyPage,
         CancellationToken ct)
     {
-        await sessionValidator.ValidateAsync(assetId, sessionId, ct);
+        var (_, _, user, _) = await sessionValidator.ValidateAsync(assetId, sessionId, ct);
 
+        // Employee chỉ xem metadata và lịch sử của chính mình trên máy; Admin/Technician xem toàn bộ máy.
         var owners = from profile in db.LocalProfiles.AsNoTracking()
-                     join user in db.AppUsers.AsNoTracking() on profile.UserId equals user.Id
+                     join u in db.AppUsers.AsNoTracking() on profile.UserId equals u.Id
                      where profile.AssetId == assetId
-                     select new { profile.Id, user.Username };
+                           && (user.Role != Domain.Enums.UserRole.Employee || profile.UserId == user.Id)
+                     select new { profile.Id, u.Username };
 
         var filesQuery = from file in db.ProfileFiles.AsNoTracking()
                          join owner in owners on file.ProfileId equals owner.Id

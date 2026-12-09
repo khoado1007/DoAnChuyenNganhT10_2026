@@ -38,7 +38,15 @@ public sealed class EmployeePasswordTests(ServerApiFactory factory) : IClassFixt
         var sessionId = session.GetProperty("sessionId").GetString();
         employee.DefaultRequestHeaders.Add("X-Device-Session", sessionId);
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsJsonAsync("/api/auth/change-password", Change())).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsJsonAsync("/api/auth/change-password", Change())).StatusCode);
+        // Admin & Technician được phép tự đổi mật khẩu (kiểm tra sai mật khẩu hiện tại trả 400 thay vì 403).
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/auth/change-password", Change(current: "wrong-admin-pw"))).StatusCode);
+        var techName = "techpw" + Guid.NewGuid().ToString("N")[..8];
+        await Data(await admin.PostAsJsonAsync("/api/users", new { username = techName, email = techName + "@example.test", fullName = "Tech Pw", department = "IT", role = "Technician", password = "Test@12345" }));
+        using var tech = await Login(techName, "Test@12345");
+        await Data(await tech.PostAsJsonAsync("/api/auth/change-password", Change()));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await tech.GetAsync("/api/auth/me")).StatusCode);
+        using var techFresh = await Login(techName, "Changed@12345");
+        await Data(await techFresh.GetAsync("/api/auth/me"));
         foreach (var invalid in new[] { Change(current: "wrong"), Change(confirm: "Different@123"), Change(next: "short", confirm: "short"), Change(next: "Test@12345", confirm: "Test@12345") })
             Assert.Equal(HttpStatusCode.BadRequest, (await employee.PostAsJsonAsync("/api/auth/change-password", invalid)).StatusCode);
         await Data(await employee.GetAsync("/api/auth/me"));

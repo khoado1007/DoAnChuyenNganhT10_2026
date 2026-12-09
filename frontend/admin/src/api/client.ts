@@ -17,8 +17,16 @@ export class ApiError extends Error {
 /** Kiểu hàm gửi yêu cầu đã cấu hình do `createApiClient` trả về. */
 export type ApiClient = ReturnType<typeof createApiClient>;
 
+/** Thời gian chờ mặc định cho mỗi yêu cầu HTTP (35 giây — đủ cho Render cold-start ngắn). */
+const DEFAULT_TIMEOUT_MS = 35_000;
+
+/** Tùy chọn mở rộng cho yêu cầu API (hỗ trợ cấu hình timeout riêng cho thao tác nặng như mã hóa khóa máy). */
+export type ApiRequestInit = RequestInit & {
+  timeoutMs?: number;
+};
+
 /**
- * Tạo hàm gọi API có đính kèm Bearer token, giải mã bao thư `ApiResponse<T>` và chuẩn hóa lỗi.
+ * Tạo hàm gọi API có đính kèm Bearer token, timeout chống treo, giải mã bao thư `ApiResponse<T>` và chuẩn hóa lỗi.
  * @param baseUrl Tiền tố URL gốc của API.
  * @param getToken Hàm đọc access token hiện hành.
  * @param onUnauthorized Callback thực thi khi token hiện hành bị máy chủ từ chối (HTTP 401).
@@ -30,13 +38,13 @@ export function createApiClient(
   onUnauthorized: () => void,
   fetcher: typeof fetch = fetch,
 ) {
-  function request(path: string, init: RequestInit & { responseType: 'blob' }): Promise<Blob>;
-  function request<T = void>(path: string, init?: RequestInit & { responseType?: 'json' }): Promise<T>;
+  function request(path: string, init: ApiRequestInit & { responseType: 'blob' }): Promise<Blob>;
+  function request<T = void>(path: string, init?: ApiRequestInit & { responseType?: 'json' }): Promise<T>;
   async function request<T>(
     path: string,
-    init: RequestInit & { responseType?: 'json' | 'blob' } = {},
+    init: ApiRequestInit & { responseType?: 'json' | 'blob' } = {},
   ): Promise<T | Blob> {
-    const { responseType = 'json', ...fetchInit } = init;
+    const { responseType = 'json', timeoutMs = DEFAULT_TIMEOUT_MS, signal: callerSignal, ...fetchInit } = init;
     const headers = new Headers(init.headers);
     headers.set('Accept', responseType === 'blob' ? 'application/octet-stream' : 'application/json');
     if (init.body && !(init.body instanceof FormData)) {
@@ -48,10 +56,56 @@ export function createApiClient(
       headers.set('Authorization', `Bearer ${token}`);
     }
 
-    const response = await fetcher(`${baseUrl.replace(/\/$/, '')}${path}`, { ...fetchInit, headers });
+    // Kết hợp AbortSignal của caller với bộ hẹn giờ timeout để không bao giờ treo vô hạn khi mất mạng/cold-start.
+    const timeoutController = new AbortController();
+    let timedOut = false;
+    const handleCallerAbort = () => timeoutController.abort();
+    if (callerSignal) {
+      if (callerSignal.aborted) {
+        timeoutController.abort();
+      } else {
+        callerSignal.addEventListener('abort', handleCallerAbort, { once: true });
+      }
+    }
+
+    const timer =
+      timeoutMs > 0
+        ? globalThis.setTimeout(() => {
+            timedOut = true;
+            timeoutController.abort();
+          }, timeoutMs)
+        : null;
+
+    let response: Response;
+    try {
+      response = await fetcher(`${baseUrl.replace(/\/$/, '')}${path}`, {
+        ...fetchInit,
+        headers,
+        signal: timeoutController.signal,
+      });
+    } catch (cause) {
+      if (callerSignal?.aborted) {
+        throw cause;
+      }
+      if (timedOut) {
+        throw new ApiError(
+          'Máy chủ phản hồi quá lâu (có thể đang khởi động lại). Vui lòng thử lại sau vài giây.',
+          408,
+        );
+      }
+      throw new ApiError(
+        'Không kết nối được tới máy chủ. Vui lòng kiểm tra kết nối mạng hoặc thử lại sau.',
+        0,
+      );
+    } finally {
+      if (timer !== null) {
+        globalThis.clearTimeout(timer);
+      }
+      callerSignal?.removeEventListener('abort', handleCallerAbort);
+    }
 
     // Chỉ phát hết phiên nếu token bị từ chối vẫn là token đang dùng và request chưa bị hủy.
-    if (response.status === 401 && token && token === getToken() && !init.signal?.aborted) {
+    if (response.status === 401 && token && token === getToken() && !callerSignal?.aborted) {
       onUnauthorized();
     }
 

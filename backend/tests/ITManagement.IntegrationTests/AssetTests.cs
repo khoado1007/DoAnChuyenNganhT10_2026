@@ -34,6 +34,10 @@ public class AssetTests(ApiFactory factory) : IClassFixture<ApiFactory>
         var detail = await Data(await admin.GetAsync($"/api/assets/{id}"));
         Assert.Equal("Laptop", detail.GetProperty("type").GetString());
         Assert.Equal("SERIAL-1", detail.GetProperty("serialNumber").GetString());
+        // Kiểm tra GET /api/assets (AssetLookupResponse) trả đủ trường type cho modal Thêm phần mềm hàng loạt.
+        var lookup = await Data(await admin.GetAsync("/api/assets"));
+        var lookupRow = lookup.EnumerateArray().Single(a => a.GetProperty("id").GetGuid() == id);
+        Assert.Equal("Laptop", lookupRow.GetProperty("type").GetString());
         object Update(string status) => new { name = "Updated workstation", type = "Laptop", status, serialNumber = "SERIAL-2", manufacturer = "Test", model = "Model", location = "Lab", notes = "Managed" };
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync($"/api/assets/{id}", Update("Assigned"))).StatusCode);
         await Data(await admin.PutAsJsonAsync($"/api/assets/{id}", Update("UnderMaintenance")));

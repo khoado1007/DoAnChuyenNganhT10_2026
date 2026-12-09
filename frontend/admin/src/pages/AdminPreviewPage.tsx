@@ -1,4 +1,5 @@
 import { lazy, Suspense, type ComponentType } from 'react';
+import { Skeleton } from 'antd';
 import { ADMIN_SECTION_MAP, type AdminSection } from '../constants/admin-sections';
 import AdminLayout from '../layouts/AdminLayout';
 import type { UserResponse } from '../types/auth';
@@ -27,6 +28,7 @@ const SECTION_COMPONENTS: Record<Exclude<AdminSection, 'overview'>, ComponentTyp
 export interface AdminPreviewPageProps {
   user: Pick<UserResponse, 'fullName' | 'email'>;
   onLogout: () => void;
+  onOpenMachines: () => void;
   section: AdminSection;
   setSection: (section: AdminSection) => void;
 }
@@ -35,6 +37,7 @@ export interface AdminPreviewPageProps {
 export default function AdminPreviewPage({
   user,
   onLogout,
+  onOpenMachines,
   section,
   setSection,
 }: AdminPreviewPageProps) {
@@ -44,11 +47,20 @@ export default function AdminPreviewPage({
     <AdminLayout
       user={user}
       onLogout={onLogout}
+      onOpenMachines={onOpenMachines}
       section={section}
       title={ADMIN_SECTION_MAP[section].title}
       onSectionChange={setSection}
     >
-      <Suspense fallback={<p role="status">Đang tải…</p>}>
+      <Suspense
+        fallback={
+          <div className="page-content" role="status" aria-label="Đang tải trang">
+            <div className="surface-card">
+              <Skeleton active paragraph={{ rows: 6 }} />
+            </div>
+          </div>
+        }
+      >
         {ActiveSection ? <ActiveSection /> : <DashboardPage navigate={setSection} />}
       </Suspense>
     </AdminLayout>
