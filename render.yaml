@@ -17,7 +17,7 @@ services:
       - key: PasswordPolicy__ExpiryScanMinutes
         value: "0"
       - key: Database__InitializeOnStartup
-        value: "true"
+        value: "false"
       - key: FileStorage__RootPath
         value: /app/storage
       - key: Simulation__StorageRoot
